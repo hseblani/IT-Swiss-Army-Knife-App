@@ -6,22 +6,32 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 
 namespace ITSwissArmyKnife.App;
 
 public partial class MainWindow : Window
 {
     private const string ModulesRootVariableName = "ITSAK_MODULES_ROOT";
+    private const int DynamicOptionsTimeoutMilliseconds = 20_000;
+    private const string DynamicOptionsLoadingText = "Loading...";
+    private const string DynamicOptionsUnavailableText = "(No options available)";
+    private static readonly Regex ProgressRegex = new(@"^\s*PROGRESS\s*:\s*(?<value>\d{1,3})\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private readonly ModuleExecutionRunner _executionRunner = new();
     private readonly ObservableCollection<string> _executionOutput = [];
     private readonly ObservableCollection<string> _diagnostics = [];
+    private readonly ObservableCollection<CategoryItem> _categories = [];
     private readonly Dictionary<string, FrameworkElement> _parameterEditors = new(StringComparer.OrdinalIgnoreCase);
 
     private IReadOnlyList<ModuleDefinition> _loadedModules = Array.Empty<ModuleDefinition>();
+    private ModuleDefinition? _selectedModule;
     private CancellationTokenSource? _executionCancellation;
+    private bool _hasProgressUpdates;
+    private bool _isRefreshingDynamicDropdowns;
 
     public MainWindow()
     {
@@ -29,6 +39,8 @@ public partial class MainWindow : Window
 
         ExecutionOutputListBox.ItemsSource = _executionOutput;
         DiagnosticsListBox.ItemsSource = _diagnostics;
+        ModuleTreeView.ItemsSource = _categories;
+        SetProgressIdle();
 
         Loaded += OnLoaded;
     }
@@ -47,8 +59,8 @@ public partial class MainWindow : Window
             ModulesRootText.Text = "Modules root: not found (expected env var ITSAK_MODULES_ROOT or sibling legacy repo).";
 
             _loadedModules = Array.Empty<ModuleDefinition>();
-            ModulesDataGrid.ItemsSource = _loadedModules;
             ManagerModulesDataGrid.ItemsSource = _loadedModules;
+            _categories.Clear();
 
             _diagnostics.Clear();
             _diagnostics.Add("[ERROR] Could not resolve modules directory.");
@@ -70,8 +82,8 @@ public partial class MainWindow : Window
         {
             StatusText.Text = "Failed to load module catalog.";
             _loadedModules = Array.Empty<ModuleDefinition>();
-            ModulesDataGrid.ItemsSource = _loadedModules;
             ManagerModulesDataGrid.ItemsSource = _loadedModules;
+            _categories.Clear();
 
             _diagnostics.Clear();
             _diagnostics.Add($"[ERROR] {ex.Message}");
@@ -82,7 +94,6 @@ public partial class MainWindow : Window
         }
 
         _loadedModules = catalog.Modules;
-        ModulesDataGrid.ItemsSource = _loadedModules;
         ManagerModulesDataGrid.ItemsSource = _loadedModules;
 
         _diagnostics.Clear();
@@ -98,6 +109,8 @@ public partial class MainWindow : Window
             }
         }
 
+        RebuildModuleTree();
+
         var missingScriptCount = _loadedModules.Count(module => !module.RunScriptExists);
         var categoryCount = _loadedModules.Select(module => module.Category).Distinct(StringComparer.OrdinalIgnoreCase).Count();
         StatusText.Text = $"Loaded {_loadedModules.Count} modules across {categoryCount} categories. Missing scripts: {missingScriptCount}.";
@@ -105,13 +118,72 @@ public partial class MainWindow : Window
 
         if (_loadedModules.Count > 0)
         {
-            ModulesDataGrid.SelectedIndex = 0;
             ManagerModulesDataGrid.SelectedIndex = 0;
         }
         else
         {
             ResetSelectionUI();
         }
+    }
+
+    private void RebuildModuleTree()
+    {
+        _categories.Clear();
+
+        var groupedCategories = _loadedModules
+            .GroupBy(module => module.Category, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(group => group.Min(module => module.CategoryOrder))
+            .ThenBy(group => group.Key, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var categoryGroup in groupedCategories)
+        {
+            var category = new CategoryItem(
+                name: categoryGroup.First().Category,
+                order: categoryGroup.Min(module => module.CategoryOrder))
+            {
+                IsExpanded = true
+            };
+
+            foreach (var module in categoryGroup
+                .OrderBy(module => module.Order)
+                .ThenBy(module => module.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                category.Modules.Add(new ModuleTreeItem(module));
+            }
+
+            _categories.Add(category);
+        }
+
+        ResetSelectionUI();
+    }
+
+    private void ModuleTreeView_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
+    {
+        switch (e.NewValue)
+        {
+            case ModuleTreeItem moduleTreeItem:
+                SelectModule(moduleTreeItem.Module);
+                break;
+            case CategoryItem category:
+                _selectedModule = null;
+                SelectedModuleHeaderText.Text = $"Category: {category.Name}. Select a module to preview its description.";
+                ParametersPanel.Children.Clear();
+                _parameterEditors.Clear();
+                break;
+            default:
+                ResetSelectionUI();
+                break;
+        }
+    }
+
+    private void SelectModule(ModuleDefinition module)
+    {
+        _selectedModule = module;
+        SelectedModuleHeaderText.Text = string.IsNullOrWhiteSpace(module.Description)
+            ? "No description provided for this module."
+            : module.Description.Trim();
+        BuildParameterEditor(module);
+        ScrollParametersToTop();
     }
 
     private async void RunButton_Click(object sender, RoutedEventArgs e)
@@ -121,7 +193,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (ModulesDataGrid.SelectedItem is not ModuleDefinition module)
+        if (_selectedModule is not ModuleDefinition module)
         {
             StatusText.Text = "Select a module first.";
             return;
@@ -134,6 +206,7 @@ public partial class MainWindow : Window
         AppendOutput($"Starting module: {module.Name}");
         AppendOutput($"Script: {module.RunScriptPath}");
         AppendOutput($"Timeout: {timeout.TotalMinutes:N0} minute(s)");
+        PrepareProgressForRun();
 
         _executionCancellation = new CancellationTokenSource();
         SetExecutionUiState(isRunning: true);
@@ -147,6 +220,11 @@ public partial class MainWindow : Window
                 {
                     _ = Dispatcher.InvokeAsync(() =>
                     {
+                        if (TryHandleProgressLine(output.Text))
+                        {
+                            return;
+                        }
+
                         var level = output.IsError ? "ERR" : "OUT";
                         _executionOutput.Add($"[{output.Timestamp:HH:mm:ss}] {level} {output.Text}");
                         ExecutionOutputListBox.ScrollIntoView(_executionOutput.LastOrDefault());
@@ -164,6 +242,7 @@ public partial class MainWindow : Window
 
             AppendOutput($"{endMessage} Duration: {duration.TotalSeconds:N1}s");
             StatusText.Text = endMessage;
+            FinalizeProgress(result);
 
             var logFile = PersistExecutionLog(module, parameters, timeout, result);
             AppendOutput($"Saved log: {logFile}");
@@ -172,6 +251,8 @@ public partial class MainWindow : Window
         {
             AppendOutput($"ERROR {ex.Message}");
             StatusText.Text = "Execution failed.";
+            ExecutionProgressBar.IsIndeterminate = false;
+            ExecutionProgressText.Text = "Failed";
         }
         finally
         {
@@ -208,16 +289,19 @@ public partial class MainWindow : Window
         _executionOutput.Clear();
     }
 
-    private void ModulesDataGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void CopyOutputButton_Click(object sender, RoutedEventArgs e)
     {
-        if (ModulesDataGrid.SelectedItem is not ModuleDefinition module)
-        {
-            ResetSelectionUI();
-            return;
-        }
+        CopyOutputToClipboard(selectedOnly: false);
+    }
 
-        SelectedModuleDetailsText.Text = BuildModuleDetails(module);
-        BuildParameterEditor(module);
+    private void CopyOutputSelectedMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        CopyOutputToClipboard(selectedOnly: true);
+    }
+
+    private void CopyOutputAllMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        CopyOutputToClipboard(selectedOnly: false);
     }
 
     private void ManagerModulesDataGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -284,18 +368,7 @@ public partial class MainWindow : Window
 
             if (type.Equals("info", StringComparison.OrdinalIgnoreCase))
             {
-                var infoText = ConvertDefaultNodeToString(parameter.DefaultValue);
-                if (!string.IsNullOrWhiteSpace(infoText))
-                {
-                    ParametersPanel.Children.Add(new TextBlock
-                    {
-                        Text = infoText,
-                        TextWrapping = TextWrapping.Wrap,
-                        Margin = new Thickness(0, 0, 0, 8),
-                        Foreground = System.Windows.Media.Brushes.DimGray
-                    });
-                }
-
+                // Description/info is shown in the top description area.
                 continue;
             }
 
@@ -309,16 +382,17 @@ public partial class MainWindow : Window
             var host = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
             host.Children.Add(new TextBlock
             {
-                Text = $"{parameter.Label ?? parameter.Name} ({parameter.Type})",
+                Text = parameter.Label ?? parameter.Name,
                 FontWeight = FontWeights.SemiBold,
                 Margin = new Thickness(0, 0, 0, 4)
             });
 
-            var editor = CreateEditorControl(parameter);
+            var editor = CreateEditorControl(module, parameter);
             host.Children.Add(editor);
 
             ParametersPanel.Children.Add(host);
             _parameterEditors[parameter.Name] = editor;
+            WireParameterEditorChanged(module, parameter, editor);
         }
 
         if (!addedEditableParameter)
@@ -329,19 +403,29 @@ public partial class MainWindow : Window
                 Foreground = System.Windows.Media.Brushes.DimGray
             });
         }
+
+        RefreshDynamicDropdownsForModule(module);
     }
 
-    private static FrameworkElement CreateEditorControl(ModuleParameterDefinition parameter)
+    private FrameworkElement CreateEditorControl(ModuleDefinition module, ModuleParameterDefinition parameter)
     {
         var type = parameter.Type?.Trim() ?? string.Empty;
 
         if (type.Equals("checkbox", StringComparison.OrdinalIgnoreCase))
         {
-            return new CheckBox
+            var toggle = new ToggleButton
             {
                 IsChecked = ConvertDefaultNodeToBool(parameter.DefaultValue),
-                MinWidth = 220
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center
             };
+
+            if (TryFindResource("ParameterToggleSwitchStyle") is Style toggleStyle)
+            {
+                toggle.Style = toggleStyle;
+            }
+
+            return toggle;
         }
 
         if (type.Equals("dropdown", StringComparison.OrdinalIgnoreCase))
@@ -349,17 +433,28 @@ public partial class MainWindow : Window
             var comboBox = new ComboBox
             {
                 MinWidth = 220,
-                ItemsSource = parameter.Options
+                IsEditable = false
             };
 
-            var defaultText = ConvertDefaultNodeToString(parameter.DefaultValue);
-            if (!string.IsNullOrWhiteSpace(defaultText) && parameter.Options.Contains(defaultText, StringComparer.OrdinalIgnoreCase))
+            if (!string.IsNullOrWhiteSpace(parameter.PopulateScript))
             {
-                comboBox.SelectedItem = parameter.Options.First(option => option.Equals(defaultText, StringComparison.OrdinalIgnoreCase));
-            }
-            else if (parameter.Options.Count > 0)
-            {
+                comboBox.ItemsSource = new[] { DynamicOptionsLoadingText };
                 comboBox.SelectedIndex = 0;
+                comboBox.IsEnabled = false;
+            }
+            else
+            {
+                var options = ResolveDropdownOptions(module, parameter, CollectUserParameters(module));
+                comboBox.ItemsSource = options;
+                var defaultText = ConvertDefaultNodeToString(parameter.DefaultValue);
+                if (!string.IsNullOrWhiteSpace(defaultText) && options.Contains(defaultText, StringComparer.OrdinalIgnoreCase))
+                {
+                    comboBox.SelectedItem = options.First(option => option.Equals(defaultText, StringComparison.OrdinalIgnoreCase));
+                }
+                else if (options.Count > 0)
+                {
+                    comboBox.SelectedIndex = 0;
+                }
             }
 
             return comboBox;
@@ -370,6 +465,553 @@ public partial class MainWindow : Window
             Text = ConvertDefaultNodeToString(parameter.DefaultValue) ?? string.Empty,
             MinWidth = 220
         };
+    }
+
+    private void WireParameterEditorChanged(ModuleDefinition module, ModuleParameterDefinition parameter, FrameworkElement editor)
+    {
+        if (string.IsNullOrWhiteSpace(parameter.Name))
+        {
+            return;
+        }
+
+        switch (editor)
+        {
+            case ComboBox comboBox:
+                comboBox.SelectionChanged += (_, _) => RefreshDependentDynamicDropdowns(module, parameter.Name);
+                break;
+            case ToggleButton toggleButton:
+                toggleButton.Checked += (_, _) => RefreshDependentDynamicDropdowns(module, parameter.Name);
+                toggleButton.Unchecked += (_, _) => RefreshDependentDynamicDropdowns(module, parameter.Name);
+                break;
+            case TextBox textBox:
+                textBox.LostFocus += (_, _) => RefreshDependentDynamicDropdowns(module, parameter.Name);
+                break;
+        }
+    }
+
+    private async void RefreshDependentDynamicDropdowns(ModuleDefinition module, string changedParameterName)
+    {
+        if (_isRefreshingDynamicDropdowns || string.IsNullOrWhiteSpace(changedParameterName))
+        {
+            return;
+        }
+
+        var dependentParameters = module.Parameters
+            .Where(parameter =>
+                !string.IsNullOrWhiteSpace(parameter.Name)
+                && parameter.Type.Equals("dropdown", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(parameter.PopulateScript)
+                && (parameter.PopulateArgs ?? Array.Empty<string>())
+                    .Any(arg => arg.Equals(changedParameterName, StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+        if (dependentParameters.Length == 0)
+        {
+            return;
+        }
+
+        _isRefreshingDynamicDropdowns = true;
+        try
+        {
+            var currentValues = CollectUserParameters(module);
+            foreach (var dependentParameter in dependentParameters)
+            {
+                if (!_parameterEditors.TryGetValue(dependentParameter.Name!, out var editor) || editor is not ComboBox comboBox)
+                {
+                    continue;
+                }
+
+                await PopulateDynamicDropdownOptionsAsync(module, dependentParameter, comboBox, currentValues);
+                currentValues[dependentParameter.Name!] = comboBox.SelectedItem?.ToString() ?? comboBox.Text;
+            }
+        }
+        finally
+        {
+            _isRefreshingDynamicDropdowns = false;
+        }
+    }
+
+    private async void RefreshDynamicDropdownsForModule(ModuleDefinition module)
+    {
+        if (_isRefreshingDynamicDropdowns)
+        {
+            return;
+        }
+
+        var dynamicDropdownParameters = module.Parameters
+            .Where(parameter =>
+                !string.IsNullOrWhiteSpace(parameter.Name)
+                && parameter.Type.Equals("dropdown", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(parameter.PopulateScript))
+            .ToArray();
+        if (dynamicDropdownParameters.Length == 0)
+        {
+            return;
+        }
+
+        var previousStatusText = StatusText.Text;
+        _isRefreshingDynamicDropdowns = true;
+        try
+        {
+            StatusText.Text = $"Loading dynamic parameters for {module.Name}...";
+
+            var currentValues = CollectUserParameters(module);
+            foreach (var parameter in dynamicDropdownParameters)
+            {
+                if (!_parameterEditors.TryGetValue(parameter.Name!, out var editor) || editor is not ComboBox comboBox)
+                {
+                    continue;
+                }
+
+                await PopulateDynamicDropdownOptionsAsync(module, parameter, comboBox, currentValues);
+                currentValues[parameter.Name!] = comboBox.SelectedItem?.ToString() ?? comboBox.Text;
+            }
+
+        }
+        finally
+        {
+            if (_selectedModule == module)
+            {
+                StatusText.Text = previousStatusText;
+            }
+
+            _isRefreshingDynamicDropdowns = false;
+        }
+    }
+
+    private async Task PopulateDynamicDropdownOptionsAsync(
+        ModuleDefinition module,
+        ModuleParameterDefinition parameter,
+        ComboBox comboBox,
+        IReadOnlyDictionary<string, object?> currentValues)
+    {
+        if (_selectedModule != module)
+        {
+            return;
+        }
+
+        var previousSelection = comboBox.SelectedItem?.ToString() ?? comboBox.Text;
+        SetComboLoading(comboBox);
+        var options = await Task.Run(() => ResolveDropdownOptions(module, parameter, currentValues));
+        if (_selectedModule != module)
+        {
+            return;
+        }
+
+        if (options.Count == 0)
+        {
+            comboBox.ItemsSource = new[] { DynamicOptionsUnavailableText };
+            comboBox.SelectedIndex = 0;
+            comboBox.IsEnabled = false;
+            return;
+        }
+
+        comboBox.ItemsSource = options;
+        comboBox.IsEnabled = true;
+
+        if (TrySelectOption(comboBox, options, previousSelection))
+        {
+            return;
+        }
+
+        var defaultText = ConvertDefaultNodeToString(parameter.DefaultValue);
+        if (TrySelectOption(comboBox, options, defaultText))
+        {
+            return;
+        }
+
+        comboBox.SelectedIndex = 0;
+    }
+
+    private static void SetComboLoading(ComboBox comboBox)
+    {
+        comboBox.ItemsSource = new[] { DynamicOptionsLoadingText };
+        comboBox.SelectedIndex = 0;
+        comboBox.IsEnabled = false;
+    }
+
+    private static bool TrySelectOption(ComboBox comboBox, IReadOnlyList<string> options, string? candidate)
+    {
+        if (string.IsNullOrWhiteSpace(candidate) || !options.Contains(candidate, StringComparer.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        comboBox.SelectedItem = options.First(option => option.Equals(candidate, StringComparison.OrdinalIgnoreCase));
+        return true;
+    }
+
+    private IReadOnlyList<string> ResolveDropdownOptions(
+        ModuleDefinition module,
+        ModuleParameterDefinition parameter,
+        IReadOnlyDictionary<string, object?> currentValues)
+    {
+        var staticOptions = parameter.Options
+            .Where(option => !string.IsNullOrWhiteSpace(option))
+            .Select(option => option.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (string.IsNullOrWhiteSpace(parameter.PopulateScript))
+        {
+            return staticOptions;
+        }
+
+        var dynamicOptions = TryLoadDynamicDropdownOptions(module, parameter, currentValues);
+        return dynamicOptions.Count > 0 ? dynamicOptions : staticOptions;
+    }
+
+    private IReadOnlyList<string> TryLoadDynamicDropdownOptions(
+        ModuleDefinition module,
+        ModuleParameterDefinition parameter,
+        IReadOnlyDictionary<string, object?> currentValues)
+    {
+        if (string.IsNullOrWhiteSpace(parameter.PopulateScript))
+        {
+            return Array.Empty<string>();
+        }
+
+        var populateScriptPath = parameter.PopulateScript;
+        var scriptPath = Path.IsPathFullyQualified(populateScriptPath)
+            ? populateScriptPath
+            : Path.GetFullPath(Path.Combine(module.ModuleDirectory, populateScriptPath));
+
+        if (!File.Exists(scriptPath))
+        {
+            _diagnostics.Add($"[WARNING] Dynamic options script not found: {scriptPath}");
+            return Array.Empty<string>();
+        }
+
+        var processStartInfo = new ProcessStartInfo
+        {
+            FileName = ResolvePopulateShellExecutable(module.Shell),
+            WorkingDirectory = Directory.Exists(module.ModuleDirectory)
+                ? module.ModuleDirectory
+                : Environment.CurrentDirectory,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+
+        processStartInfo.ArgumentList.Add("-NoProfile");
+        processStartInfo.ArgumentList.Add("-ExecutionPolicy");
+        processStartInfo.ArgumentList.Add("Bypass");
+        processStartInfo.ArgumentList.Add("-File");
+        processStartInfo.ArgumentList.Add(scriptPath);
+        foreach (var argName in parameter.PopulateArgs ?? Array.Empty<string>())
+        {
+            if (string.IsNullOrWhiteSpace(argName))
+            {
+                continue;
+            }
+
+            processStartInfo.ArgumentList.Add($"-{argName}");
+            var value = currentValues.TryGetValue(argName, out var providedValue)
+                ? providedValue
+                : null;
+            processStartInfo.ArgumentList.Add(ConvertPopulateArgumentValue(value));
+        }
+
+        try
+        {
+            (IReadOnlyList<string> Options, string ErrorText) ExecuteOnce()
+            {
+                using var process = new Process { StartInfo = processStartInfo };
+                if (!process.Start())
+                {
+                    _diagnostics.Add($"[WARNING] Failed to start dynamic options script: {scriptPath}");
+                    return (Array.Empty<string>(), string.Empty);
+                }
+
+                var stdoutTask = process.StandardOutput.ReadToEndAsync();
+                var stderrTask = process.StandardError.ReadToEndAsync();
+
+                if (!process.WaitForExit(DynamicOptionsTimeoutMilliseconds))
+                {
+                    TryTerminateProcess(process);
+                    _diagnostics.Add($"[WARNING] Dynamic options script timed out: {scriptPath}");
+                    return (Array.Empty<string>(), string.Empty);
+                }
+
+                Task.WaitAll(stdoutTask, stderrTask);
+
+                var outputText = stdoutTask.Result ?? string.Empty;
+                var errorText = stderrTask.Result ?? string.Empty;
+                var options = ParseDynamicOptions(outputText);
+                return (options, errorText);
+            }
+
+            var result = ExecuteOnce();
+            if (result.Options.Count == 0
+                && string.IsNullOrWhiteSpace(result.ErrorText)
+                && (parameter.PopulateArgs?.Count ?? 0) > 0)
+            {
+                // Storage state can lag briefly after a parent selection change.
+                Task.Delay(250).Wait();
+                result = ExecuteOnce();
+            }
+
+            if (result.Options.Count == 0 && IsPartitionPopulateParameter(parameter))
+            {
+                var fallbackOptions = TryLoadPartitionFallbackOptions(module, currentValues);
+                if (fallbackOptions.Count > 0)
+                {
+                    return fallbackOptions;
+                }
+            }
+
+            if (result.Options.Count == 0 && !string.IsNullOrWhiteSpace(result.ErrorText))
+            {
+                var firstErrorLine = result.ErrorText
+                    .Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .FirstOrDefault();
+                if (!string.IsNullOrWhiteSpace(firstErrorLine))
+                {
+                    _diagnostics.Add($"[WARNING] Dynamic options error for {module.Name}/{parameter.Name}: {firstErrorLine}");
+                    return [firstErrorLine];
+                }
+            }
+
+            return result.Options;
+        }
+        catch (Exception ex)
+        {
+            _diagnostics.Add($"[WARNING] Dynamic options failed for {module.Name}/{parameter.Name}: {ex.Message}");
+            return Array.Empty<string>();
+        }
+    }
+
+    private static IReadOnlyList<string> ParseDynamicOptions(string outputText)
+    {
+        if (string.IsNullOrWhiteSpace(outputText))
+        {
+            return Array.Empty<string>();
+        }
+
+        return outputText
+            .Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(line => !string.IsNullOrWhiteSpace(line))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    private static string ConvertPopulateArgumentValue(object? value)
+    {
+        return value switch
+        {
+            null => string.Empty,
+            bool booleanValue => booleanValue ? "true" : "false",
+            DateTime dateTimeValue => dateTimeValue.ToString("o", CultureInfo.InvariantCulture),
+            DateTimeOffset dateTimeOffsetValue => dateTimeOffsetValue.ToString("o", CultureInfo.InvariantCulture),
+            IFormattable formattableValue => formattableValue.ToString(null, CultureInfo.InvariantCulture),
+            _ => value.ToString() ?? string.Empty
+        };
+    }
+
+    private static bool IsPartitionPopulateParameter(ModuleParameterDefinition parameter)
+    {
+        if (!string.IsNullOrWhiteSpace(parameter.Name)
+            && parameter.Name.Equals("PartitionNumber", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return !string.IsNullOrWhiteSpace(parameter.PopulateScript)
+            && parameter.PopulateScript.Contains("populate_partitions", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private IReadOnlyList<string> TryLoadPartitionFallbackOptions(
+        ModuleDefinition module,
+        IReadOnlyDictionary<string, object?> currentValues)
+    {
+        if (!currentValues.TryGetValue("DiskNumber", out var diskValue))
+        {
+            return Array.Empty<string>();
+        }
+
+        var diskText = diskValue?.ToString() ?? string.Empty;
+        var match = Regex.Match(diskText, @"^\s*(?<disk>\d+)");
+        if (!match.Success)
+        {
+            return Array.Empty<string>();
+        }
+
+        var diskNumber = match.Groups["disk"].Value;
+        var command = string.Join(
+            Environment.NewLine,
+            [
+                "$diskNumber = " + diskNumber,
+                "Get-Partition -DiskNumber $diskNumber -ErrorAction SilentlyContinue |",
+                "Sort-Object PartitionNumber |",
+                "ForEach-Object {",
+                "    $drive = if ($_.DriveLetter) { ($_.DriveLetter + ':') } else { '(No letter)' }",
+                "    $sizeGb = [math]::Round($_.Size / 1GB, 2)",
+                "    $type = if ($_.Type) { $_.Type } else { 'Unknown' }",
+                "    Write-Output ($_.PartitionNumber.ToString() + '  |  ' + $drive + ' (' + $sizeGb + ' GB) - ' + $type)",
+                "}"
+            ]);
+
+        var processStartInfo = new ProcessStartInfo
+        {
+            FileName = ResolvePopulateShellExecutable(module.Shell),
+            WorkingDirectory = Directory.Exists(module.ModuleDirectory)
+                ? module.ModuleDirectory
+                : Environment.CurrentDirectory,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+
+        processStartInfo.ArgumentList.Add("-NoProfile");
+        processStartInfo.ArgumentList.Add("-ExecutionPolicy");
+        processStartInfo.ArgumentList.Add("Bypass");
+        processStartInfo.ArgumentList.Add("-Command");
+        processStartInfo.ArgumentList.Add(command);
+
+        try
+        {
+            using var process = new Process { StartInfo = processStartInfo };
+            if (!process.Start())
+            {
+                return Array.Empty<string>();
+            }
+
+            var stdoutTask = process.StandardOutput.ReadToEndAsync();
+            var stderrTask = process.StandardError.ReadToEndAsync();
+
+            if (!process.WaitForExit(DynamicOptionsTimeoutMilliseconds))
+            {
+                TryTerminateProcess(process);
+                return Array.Empty<string>();
+            }
+
+            Task.WaitAll(stdoutTask, stderrTask);
+            var options = ParseDynamicOptions(stdoutTask.Result ?? string.Empty);
+            return options;
+        }
+        catch
+        {
+            return Array.Empty<string>();
+        }
+    }
+
+    private static string ResolvePopulateShellExecutable(string shell)
+    {
+        var normalizedShell = string.IsNullOrWhiteSpace(shell)
+            ? "pwsh"
+            : shell.Trim().ToLowerInvariant();
+
+        foreach (var candidate in GetPopulateShellCandidates(normalizedShell))
+        {
+            if (TryResolveExecutablePath(candidate, out var resolvedPath))
+            {
+                return resolvedPath;
+            }
+        }
+
+        return normalizedShell switch
+        {
+            "powershell" => "powershell.exe",
+            "pwsh" => "pwsh.exe",
+            _ => shell.Trim()
+        };
+    }
+
+    private static IEnumerable<string> GetPopulateShellCandidates(string normalizedShell)
+    {
+        var windowsDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var defaultWindowsPowerShell = Path.Combine(windowsDirectory, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+
+        if (normalizedShell == "pwsh")
+        {
+            yield return "powershell.exe";
+            yield return "powershell";
+            yield return defaultWindowsPowerShell;
+            yield return "pwsh.exe";
+            yield return "pwsh";
+            yield break;
+        }
+
+        if (normalizedShell == "powershell")
+        {
+            yield return "powershell.exe";
+            yield return "powershell";
+            yield return defaultWindowsPowerShell;
+            yield return "pwsh.exe";
+            yield return "pwsh";
+            yield break;
+        }
+
+        yield return normalizedShell;
+    }
+
+    private static bool TryResolveExecutablePath(string candidate, out string resolvedPath)
+    {
+        resolvedPath = string.Empty;
+        if (string.IsNullOrWhiteSpace(candidate))
+        {
+            return false;
+        }
+
+        if (Path.IsPathFullyQualified(candidate))
+        {
+            if (File.Exists(candidate))
+            {
+                resolvedPath = candidate;
+                return true;
+            }
+
+            return false;
+        }
+
+        var hasExtension = Path.HasExtension(candidate);
+        var pathEntries = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        foreach (var pathEntry in pathEntries)
+        {
+            if (string.IsNullOrWhiteSpace(pathEntry))
+            {
+                continue;
+            }
+
+            var directPath = Path.Combine(pathEntry, candidate);
+            if (File.Exists(directPath))
+            {
+                resolvedPath = directPath;
+                return true;
+            }
+
+            if (hasExtension)
+            {
+                continue;
+            }
+
+            var exePath = directPath + ".exe";
+            if (File.Exists(exePath))
+            {
+                resolvedPath = exePath;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void TryTerminateProcess(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+        }
+        catch
+        {
+            // best effort
+        }
     }
 
     private Dictionary<string, object?> CollectUserParameters(ModuleDefinition module)
@@ -391,8 +1033,9 @@ public partial class MainWindow : Window
 
             values[parameter.Name] = editor switch
             {
-                CheckBox checkBox => checkBox.IsChecked ?? false,
-                ComboBox comboBox => comboBox.SelectedItem?.ToString() ?? comboBox.Text,
+                ToggleButton toggleButton => toggleButton.IsChecked ?? false,
+                ComboBox comboBox when comboBox.IsEnabled => comboBox.SelectedItem?.ToString() ?? comboBox.Text,
+                ComboBox => string.Empty,
                 TextBox textBox => textBox.Text,
                 _ => ConvertDefaultNode(parameter.DefaultValue)
             };
@@ -464,21 +1107,6 @@ public partial class MainWindow : Window
             string stringValue when bool.TryParse(stringValue, out var parsed) => parsed,
             _ => false
         };
-    }
-
-    private static string BuildModuleDetails(ModuleDefinition module)
-    {
-        var builder = new StringBuilder();
-        builder.AppendLine($"Category: {module.Category}");
-        builder.AppendLine($"Name: {module.Name}");
-        builder.AppendLine($"Id: {module.Id}");
-        builder.AppendLine($"Order: {module.Order}");
-        builder.AppendLine($"Requires Admin: {module.RequiresAdmin}");
-        builder.AppendLine($"Shell: {module.Shell}");
-        builder.AppendLine($"Run Path: {module.RunPath}");
-        builder.AppendLine($"Run Script Exists: {module.RunScriptExists}");
-        builder.AppendLine($"Parameters: {module.Parameters.Count}");
-        return builder.ToString();
     }
 
     private TimeSpan ResolveTimeout()
@@ -558,22 +1186,117 @@ public partial class MainWindow : Window
         ExecutionOutputListBox.ScrollIntoView(_executionOutput.LastOrDefault());
     }
 
+    private void SetProgressIdle()
+    {
+        _hasProgressUpdates = false;
+        ExecutionProgressBar.IsIndeterminate = false;
+        ExecutionProgressBar.Value = 0;
+        ExecutionProgressText.Text = "Idle";
+    }
+
+    private void PrepareProgressForRun()
+    {
+        _hasProgressUpdates = false;
+        ExecutionProgressBar.IsIndeterminate = true;
+        ExecutionProgressBar.Value = 0;
+        ExecutionProgressText.Text = "Running...";
+    }
+
+    private bool TryHandleProgressLine(string line)
+    {
+        if (string.IsNullOrWhiteSpace(line))
+        {
+            return false;
+        }
+
+        var match = ProgressRegex.Match(line);
+        if (!match.Success)
+        {
+            return false;
+        }
+
+        if (!int.TryParse(match.Groups["value"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var percent))
+        {
+            return false;
+        }
+
+        percent = Math.Clamp(percent, 0, 100);
+        _hasProgressUpdates = true;
+        ExecutionProgressBar.IsIndeterminate = false;
+        ExecutionProgressBar.Value = percent;
+        ExecutionProgressText.Text = $"{percent}%";
+        return true;
+    }
+
+    private void FinalizeProgress(ModuleExecutionResult result)
+    {
+        ExecutionProgressBar.IsIndeterminate = false;
+
+        if (result.TimedOut)
+        {
+            ExecutionProgressText.Text = "Timed out";
+            return;
+        }
+
+        if (result.WasCanceled)
+        {
+            ExecutionProgressText.Text = "Canceled";
+            return;
+        }
+
+        if (_hasProgressUpdates)
+        {
+            ExecutionProgressBar.Value = 100;
+            ExecutionProgressText.Text = "100%";
+            return;
+        }
+
+        ExecutionProgressBar.Value = 100;
+        ExecutionProgressText.Text = "Done";
+    }
+
+    private void CopyOutputToClipboard(bool selectedOnly)
+    {
+        var lines = selectedOnly
+            ? ExecutionOutputListBox.SelectedItems.Cast<object>().Select(item => item?.ToString() ?? string.Empty).ToArray()
+            : _executionOutput.ToArray();
+
+        if (lines.Length == 0)
+        {
+            StatusText.Text = "No execution output to copy.";
+            return;
+        }
+
+        var text = string.Join(Environment.NewLine, lines);
+        Clipboard.SetText(text);
+        StatusText.Text = selectedOnly
+            ? $"Copied {lines.Length} selected output line(s)."
+            : $"Copied {lines.Length} output line(s).";
+    }
+
     private void SetExecutionUiState(bool isRunning)
     {
         RunButton.IsEnabled = !isRunning;
         StopButton.IsEnabled = isRunning;
         RefreshButton.IsEnabled = !isRunning;
         ClearOutputButton.IsEnabled = !isRunning;
-        ModulesDataGrid.IsEnabled = !isRunning;
+        ModuleTreeView.IsEnabled = !isRunning;
         ManagerModulesDataGrid.IsEnabled = !isRunning;
         OpenModuleFolderButton.IsEnabled = !isRunning;
     }
 
     private void ResetSelectionUI()
     {
-        SelectedModuleDetailsText.Text = "Select a module to view details.";
+        _selectedModule = null;
+        SelectedModuleHeaderText.Text = "Select a module to preview its description.";
         ParametersPanel.Children.Clear();
         _parameterEditors.Clear();
+        ScrollParametersToTop();
+    }
+
+    private void ScrollParametersToTop()
+    {
+        ParametersScrollViewer.ScrollToVerticalOffset(0);
     }
 
     private static string? ResolveModulesRoot()
@@ -610,5 +1333,36 @@ public partial class MainWindow : Window
         }
 
         return null;
+    }
+
+    public sealed class CategoryItem
+    {
+        public CategoryItem(string name, int order)
+        {
+            Name = name;
+            Order = order;
+        }
+
+        public string Name { get; }
+
+        public int Order { get; }
+
+        public bool IsExpanded { get; set; }
+
+        public ObservableCollection<ModuleTreeItem> Modules { get; } = [];
+
+        public string Display => $"{Name} ({Modules.Count})";
+    }
+
+    public sealed class ModuleTreeItem
+    {
+        public ModuleTreeItem(ModuleDefinition module)
+        {
+            Module = module;
+        }
+
+        public ModuleDefinition Module { get; }
+
+        public string Display => Module.Name;
     }
 }

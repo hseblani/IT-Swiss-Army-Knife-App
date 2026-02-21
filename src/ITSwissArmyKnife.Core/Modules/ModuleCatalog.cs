@@ -16,7 +16,9 @@ public sealed record ModuleParameterDefinition(
     string? Label,
     JsonNode? DefaultValue,
     IReadOnlyList<string> Options,
-    bool Inline);
+    bool Inline,
+    string? PopulateScript = null,
+    IReadOnlyList<string>? PopulateArgs = null);
 
 public sealed record ModuleDefinition(
     string Id,

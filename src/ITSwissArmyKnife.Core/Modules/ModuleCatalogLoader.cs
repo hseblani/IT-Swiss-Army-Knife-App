@@ -36,6 +36,11 @@ public sealed class ModuleCatalogLoader
 
         foreach (var manifestPath in Directory.EnumerateFiles(fullModulesRoot, ModuleManifestFileName, SearchOption.AllDirectories))
         {
+            if (IsUnderHelperDirectory(fullModulesRoot, manifestPath))
+            {
+                continue;
+            }
+
             LoadModule(manifestPath, categoryOrder, messages, modules);
         }
 
@@ -131,6 +136,10 @@ public sealed class ModuleCatalogLoader
             .Where(option => !string.IsNullOrWhiteSpace(option))
             .Select(option => option.Trim())
             .ToArray();
+        var populateArgs = (parameter.PopulateArgs ?? [])
+            .Where(arg => !string.IsNullOrWhiteSpace(arg))
+            .Select(arg => arg.Trim())
+            .ToArray();
 
         return new ModuleParameterDefinition(
             Name: parameter.Name?.Trim(),
@@ -138,7 +147,9 @@ public sealed class ModuleCatalogLoader
             Label: parameter.Label?.Trim(),
             DefaultValue: parameter.DefaultValue,
             Options: options,
-            Inline: parameter.Inline ?? false);
+            Inline: parameter.Inline ?? false,
+            PopulateScript: parameter.PopulateScript?.Trim(),
+            PopulateArgs: populateArgs);
     }
 
     private static Dictionary<string, int> LoadCategoryOrder(string modulesRoot, ICollection<CatalogMessage> messages)
@@ -212,6 +223,28 @@ public sealed class ModuleCatalogLoader
         return string.IsNullOrWhiteSpace(normalized) ? "module" : normalized;
     }
 
+    private static bool IsUnderHelperDirectory(string modulesRoot, string manifestPath)
+    {
+        var relativePath = Path.GetRelativePath(modulesRoot, manifestPath);
+        if (string.IsNullOrWhiteSpace(relativePath) || relativePath.StartsWith("..", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var segments = relativePath.Split(
+            [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (segments.Length <= 1)
+        {
+            return false;
+        }
+
+        // Ignore helper trees like modules\_shared\... from module catalog.
+        return segments
+            .Take(segments.Length - 1)
+            .Any(segment => segment.StartsWith("_", StringComparison.Ordinal));
+    }
+
     private sealed class CategoriesRootDto
     {
         public CategoryDto[]? Categories { get; init; }
@@ -258,6 +291,10 @@ public sealed class ModuleCatalogLoader
         public string[]? Options { get; init; }
 
         public bool? Inline { get; init; }
+
+        public string? PopulateScript { get; init; }
+
+        public string[]? PopulateArgs { get; init; }
 
         [JsonPropertyName("default")]
         public JsonNode? DefaultAlias
