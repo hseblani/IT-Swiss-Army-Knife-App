@@ -3,10 +3,240 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:local="clr-namespace:ITSwissArmyKnife.App"
         mc:Ignorable="d"
-        Title="MainWindow" Height="450" Width="800">
-    <Grid>
+        Title="IT Swiss-Army Knife App"
+        MinHeight="680"
+        MinWidth="1100"
+        Height="780"
+        Width="1360">
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
 
+        <StackPanel Grid.Row="0"
+                    Orientation="Vertical">
+            <TextBlock Text="IT Swiss-Army Knife App"
+                       FontSize="24"
+                       FontWeight="SemiBold" />
+            <TextBlock x:Name="StatusText"
+                       Margin="0,6,0,0"
+                       FontSize="13"
+                       Text="Loading modules..." />
+        </StackPanel>
+
+        <Border Grid.Row="1"
+                Margin="0,12,0,10"
+                Padding="10"
+                BorderBrush="#DDDDDD"
+                BorderThickness="1"
+                CornerRadius="6">
+            <TextBlock x:Name="ModulesRootText"
+                       FontFamily="Consolas"
+                       TextWrapping="Wrap"
+                       Text="Modules root: (resolving...)" />
+        </Border>
+
+        <TabControl Grid.Row="2">
+            <TabItem Header="IT Swiss-Army Knife">
+                <Grid Margin="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <DockPanel Grid.Row="0"
+                               LastChildFill="False"
+                               Margin="0,0,0,10">
+                        <StackPanel Orientation="Horizontal"
+                                    DockPanel.Dock="Left">
+                            <Button x:Name="RefreshButton"
+                                    Content="Refresh"
+                                    MinWidth="100"
+                                    Margin="0,0,8,0"
+                                    Padding="10,6"
+                                    Click="RefreshButton_Click" />
+                            <Button x:Name="RunButton"
+                                    Content="Run Selected"
+                                    MinWidth="130"
+                                    Margin="0,0,8,0"
+                                    Padding="10,6"
+                                    Click="RunButton_Click" />
+                            <Button x:Name="StopButton"
+                                    Content="Stop"
+                                    MinWidth="100"
+                                    Margin="0,0,14,0"
+                                    Padding="10,6"
+                                    IsEnabled="False"
+                                    Click="StopButton_Click" />
+                            <Button x:Name="ClearOutputButton"
+                                    Content="Clear Output"
+                                    MinWidth="120"
+                                    Padding="10,6"
+                                    Click="ClearOutputButton_Click" />
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal"
+                                    DockPanel.Dock="Right"
+                                    Margin="14,0,0,0"
+                                    VerticalAlignment="Center">
+                            <TextBlock Text="Timeout (min):"
+                                       Margin="0,0,8,0"
+                                       VerticalAlignment="Center" />
+                            <TextBox x:Name="TimeoutMinutesTextBox"
+                                     Width="70"
+                                     Text="20"
+                                     VerticalContentAlignment="Center"
+                                     HorizontalContentAlignment="Center" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="6*" />
+                            <ColumnDefinition Width="6" />
+                            <ColumnDefinition Width="5*" />
+                        </Grid.ColumnDefinitions>
+
+                        <DataGrid x:Name="ModulesDataGrid"
+                                  Grid.Column="0"
+                                  AutoGenerateColumns="False"
+                                  IsReadOnly="True"
+                                  CanUserAddRows="False"
+                                  CanUserDeleteRows="False"
+                                  SelectionMode="Single"
+                                  SelectionChanged="ModulesDataGrid_SelectionChanged"
+                                  AlternatingRowBackground="#F7F7F7">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="150" />
+                                <DataGridTextColumn Header="Module" Binding="{Binding Name}" Width="210" />
+                                <DataGridTextColumn Header="Order" Binding="{Binding Order}" Width="70" />
+                                <DataGridCheckBoxColumn Header="Admin" Binding="{Binding RequiresAdmin}" Width="70" />
+                                <DataGridCheckBoxColumn Header="Script" Binding="{Binding RunScriptExists}" Width="70" />
+                                <DataGridTextColumn Header="Run Path" Binding="{Binding RunPath}" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+
+                        <GridSplitter Grid.Column="1"
+                                      HorizontalAlignment="Stretch"
+                                      VerticalAlignment="Stretch"
+                                      Background="#E5E5E5"
+                                      ResizeBehavior="PreviousAndNext"
+                                      ResizeDirection="Columns" />
+
+                        <Grid Grid.Column="2"
+                              Margin="10,0,0,0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="2*" />
+                                <RowDefinition Height="3*" />
+                            </Grid.RowDefinitions>
+
+                            <Border Grid.Row="0"
+                                    Margin="0,0,0,8"
+                                    Padding="8"
+                                    BorderBrush="#DDDDDD"
+                                    BorderThickness="1"
+                                    CornerRadius="6">
+                                <TextBlock x:Name="SelectedModuleDetailsText"
+                                           FontFamily="Consolas"
+                                           FontSize="12"
+                                           TextWrapping="Wrap"
+                                           Text="Select a module to view details." />
+                            </Border>
+
+                            <GroupBox Grid.Row="1"
+                                      Header="Parameters"
+                                      Margin="0,0,0,8">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <StackPanel x:Name="ParametersPanel"
+                                                Margin="8" />
+                                </ScrollViewer>
+                            </GroupBox>
+
+                            <TabControl Grid.Row="2">
+                                <TabItem Header="Execution Output">
+                                    <Border BorderBrush="#DDDDDD"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            Padding="8">
+                                        <ListBox x:Name="ExecutionOutputListBox"
+                                                 FontFamily="Consolas"
+                                                 FontSize="12" />
+                                    </Border>
+                                </TabItem>
+
+                                <TabItem Header="Diagnostics">
+                                    <Border BorderBrush="#DDDDDD"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            Padding="8">
+                                        <ListBox x:Name="DiagnosticsListBox"
+                                                 FontFamily="Consolas"
+                                                 FontSize="12" />
+                                    </Border>
+                                </TabItem>
+                            </TabControl>
+                        </Grid>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="Module Manager">
+                <Grid Margin="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <DockPanel Grid.Row="0"
+                               LastChildFill="False"
+                               Margin="0,0,0,10">
+                        <TextBlock DockPanel.Dock="Left"
+                                   Text="Module Manager workspace (manifest inventory and governance)."
+                                   VerticalAlignment="Center"
+                                   FontWeight="SemiBold" />
+                        <Button x:Name="OpenModuleFolderButton"
+                                DockPanel.Dock="Right"
+                                Content="Open Selected Folder"
+                                MinWidth="160"
+                                Padding="10,6"
+                                Click="OpenModuleFolderButton_Click" />
+                    </DockPanel>
+
+                    <DataGrid x:Name="ManagerModulesDataGrid"
+                              Grid.Row="1"
+                              AutoGenerateColumns="False"
+                              IsReadOnly="True"
+                              CanUserAddRows="False"
+                              CanUserDeleteRows="False"
+                              SelectionMode="Single"
+                              SelectionChanged="ManagerModulesDataGrid_SelectionChanged"
+                              AlternatingRowBackground="#F7F7F7">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="160" />
+                            <DataGridTextColumn Header="Module" Binding="{Binding Name}" Width="250" />
+                            <DataGridTextColumn Header="Order" Binding="{Binding Order}" Width="80" />
+                            <DataGridTextColumn Header="Manifest" Binding="{Binding ManifestPath}" Width="*" />
+                            <DataGridCheckBoxColumn Header="Run Script" Binding="{Binding RunScriptExists}" Width="90" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <Border Grid.Row="2"
+                            Margin="0,10,0,0"
+                            Padding="8"
+                            BorderBrush="#DDDDDD"
+                            BorderThickness="1"
+                            CornerRadius="6">
+                        <TextBlock x:Name="ManagerStatusText"
+                                   FontFamily="Consolas"
+                                   Text="Select a module to manage." />
+                    </Border>
+                </Grid>
+            </TabItem>
+        </TabControl>
     </Grid>
 </Window>
