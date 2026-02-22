@@ -238,7 +238,7 @@ public class ModuleExecutionRunnerTests
             Write-Output ("OfflineWinDir={0}" -f $OfflineWinDir)
             """);
 
-        var module = CreateTestModule(scriptPath);
+        var module = CreateTestModule(scriptPath, id: "user-create");
         var output = new List<string>();
         var runner = new ModuleExecutionRunner();
 
@@ -343,21 +343,77 @@ public class ModuleExecutionRunnerTests
         Assert.Contains(output, line => line.Contains("ExportCsv=True", StringComparison.OrdinalIgnoreCase));
     }
 
+    [Fact]
+    public async Task RunAsync_DoesNotForceOfflineMode_WhenOfflineWinDirIsEmpty_ForNonCreateUserModule()
+    {
+        using var sandbox = RunnerSandbox.Create();
+        var scriptPath = sandbox.WriteScript(
+            """
+            param(
+                [bool]$OfflineMode = $false,
+                [string]$OfflineWinDir = ""
+            )
+            Write-Output ("OfflineMode={0}" -f $OfflineMode)
+            Write-Output ("OfflineWinDir={0}" -f $OfflineWinDir)
+            """);
+
+        var module = CreateTestModule(scriptPath, id: "repair-sfc");
+        var output = new List<string>();
+        var runner = new ModuleExecutionRunner();
+
+        var result = await runner.RunAsync(
+            module,
+            new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["OfflineMode"] = false,
+                ["OfflineWinDir"] = ""
+            },
+            item => output.Add(item.Text),
+            CancellationToken.None,
+            TimeSpan.FromSeconds(30));
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains(output, line => line.Contains("OfflineMode=False", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task RunAsync_SupportsWindowsPowerShellShellAlias()
+    {
+        using var sandbox = RunnerSandbox.Create();
+        var scriptPath = sandbox.WriteScript("Write-Output \"AliasShellOk\"");
+
+        var module = CreateTestModule(scriptPath, shell: "WindowsPowerShell");
+        var output = new List<string>();
+        var runner = new ModuleExecutionRunner();
+
+        var result = await runner.RunAsync(
+            module,
+            new Dictionary<string, object?>(),
+            item => output.Add(item.Text),
+            CancellationToken.None,
+            TimeSpan.FromSeconds(30));
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains(output, line => line.Contains("AliasShellOk", StringComparison.OrdinalIgnoreCase));
+    }
+
     private static ModuleDefinition CreateTestModule(
         string scriptPath,
-        IReadOnlyList<ModuleParameterDefinition>? parameters = null)
+        IReadOnlyList<ModuleParameterDefinition>? parameters = null,
+        string shell = "Pwsh",
+        string id = "test-module")
     {
         var moduleDirectory = Path.GetDirectoryName(scriptPath)!;
         var runPath = Path.GetFileName(scriptPath);
         return new ModuleDefinition(
-            Id: "test-module",
+            Id: id,
             Name: "Test Module",
             Category: "Tests",
             CategoryOrder: 1,
             Order: 1,
             Description: "Runner test module",
             RequiresAdmin: false,
-            Shell: "Pwsh",
+            Shell: shell,
             RunPath: runPath,
             ManifestPath: Path.Combine(moduleDirectory, "module.json"),
             ModuleDirectory: moduleDirectory,

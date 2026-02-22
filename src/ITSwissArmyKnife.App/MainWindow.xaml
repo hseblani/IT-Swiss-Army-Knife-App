@@ -6,10 +6,11 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
         Title="IT Swiss-Army Knife App"
-        MinHeight="780"
-        MinWidth="1180"
-        Height="900"
-        Width="1440"
+        WindowStartupLocation="CenterScreen"
+        MinHeight="860"
+        MinWidth="1070"
+        Height="1000"
+        Width="1100"
         Background="#F4F6F9">
     <Window.Resources>
         <Style TargetType="Button">
@@ -39,6 +40,54 @@
             <Setter Property="BorderBrush" Value="#D5DAE1" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Background" Value="White" />
+        </Style>
+
+        <Style TargetType="ComboBox">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Padding" Value="8,1" />
+            <Setter Property="Background" Value="#F7FBFF" />
+            <Setter Property="Foreground" Value="#13253D" />
+            <Setter Property="BorderBrush" Value="#7BA8D8" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Background" Value="#F7FBFF" />
+                    <Setter Property="Foreground" Value="#13253D" />
+                    <Setter Property="BorderBrush" Value="#7BA8D8" />
+                    <Setter Property="Opacity" Value="1" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style TargetType="TextBox">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Padding" Value="8,1" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="White" />
+            <Setter Property="Foreground" Value="#13253D" />
+            <Setter Property="BorderBrush" Value="#BFCBD9" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="Background" Value="White" />
+            <Setter Property="Foreground" Value="#13253D" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Style.Triggers>
+                <Trigger Property="IsHighlighted" Value="True">
+                    <Setter Property="Background" Value="#EEF5FD" />
+                </Trigger>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="#1F5FA8" />
+                    <Setter Property="Foreground" Value="White" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="ParameterToggleSwitchStyle" TargetType="ToggleButton">
@@ -122,11 +171,10 @@
     <Grid Margin="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Padding="12" CornerRadius="10" Background="#13253D">
+        <Border Grid.Row="0" Margin="0,0,0,3" Padding="12" CornerRadius="10" Background="#13253D">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -172,31 +220,17 @@
                     <Button x:Name="RefreshButton" Content="Refresh" MinWidth="100" Click="RefreshButton_Click" />
                     <Button x:Name="RunButton" Content="Run Selected" MinWidth="130" Click="RunButton_Click" />
                     <Button x:Name="StopButton" Content="Stop" MinWidth="100" IsEnabled="False" Click="StopButton_Click" Background="#C0392B" />
-                    <Button x:Name="CopyOutputButton" Content="Copy Output" MinWidth="120" Click="CopyOutputButton_Click" Background="#455A64" />
                     <Button x:Name="ClearOutputButton" Content="Clear Output" MinWidth="120" Click="ClearOutputButton_Click" Background="#546E7A" />
                 </StackPanel>
             </Grid>
         </Border>
 
-        <Border Grid.Row="1"
-                Margin="0,10,0,10"
-                Padding="10"
-                BorderBrush="#CCD4DE"
-                BorderThickness="1"
-                CornerRadius="8"
-                Background="White">
-            <TextBlock x:Name="ModulesRootText"
-                       FontFamily="Consolas"
-                       TextWrapping="Wrap"
-                       Text="Modules root: (resolving...)" />
-        </Border>
-
-        <TabControl Grid.Row="2">
+        <TabControl Grid.Row="1">
             <TabItem Header="IT Swiss-Army Knife">
                 <Grid Margin="8">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*" />
-                        <RowDefinition Height="300" />
+                        <RowDefinition Height="400" />
                     </Grid.RowDefinitions>
 
                     <Grid Grid.Row="0">
@@ -205,10 +239,15 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
-                        <GroupBox Grid.Column="0" Header="Categories" Margin="0,0,10,10">
+                        <GroupBox Grid.Column="0" Header="Modules" Margin="0,0,10,10">
                             <TreeView x:Name="ModuleTreeView"
                                       BorderThickness="0"
                                       SelectedItemChanged="ModuleTreeView_SelectedItemChanged">
+                                <TreeView.ItemContainerStyle>
+                                    <Style TargetType="TreeViewItem">
+                                        <Setter Property="IsExpanded" Value="True" />
+                                    </Style>
+                                </TreeView.ItemContainerStyle>
                                 <TreeView.ItemTemplate>
                                     <HierarchicalDataTemplate ItemsSource="{Binding Modules}">
                                         <TextBlock Text="{Binding Display}" FontWeight="SemiBold" />
@@ -235,7 +274,7 @@
                                             Text="Selected: (none)" />
                             </GroupBox>
 
-                            <GroupBox Grid.Row="1" Header="Parameters">
+                            <GroupBox Grid.Row="1" Header="Parameters" Margin="0">
                                 <ScrollViewer x:Name="ParametersScrollViewer" VerticalScrollBarVisibility="Auto">
                                     <StackPanel x:Name="ParametersPanel" Margin="8" />
                                 </ScrollViewer>
@@ -243,39 +282,67 @@
                         </Grid>
                     </Grid>
 
-                    <TabControl Grid.Row="1" Margin="0,10,0,0">
-                        <TabItem Header="Execution Output">
-                            <Border BorderBrush="#D5DAE1"
-                                    BorderThickness="1"
-                                    CornerRadius="8"
-                                    Background="White"
-                                    Padding="8">
-                                <ListBox x:Name="ExecutionOutputListBox"
-                                         SelectionMode="Extended"
-                                         FontFamily="Consolas"
-                                         FontSize="12">
-                                    <ListBox.ContextMenu>
-                                        <ContextMenu>
-                                            <MenuItem Header="Copy Selected" Click="CopyOutputSelectedMenuItem_Click" />
-                                            <MenuItem Header="Copy All" Click="CopyOutputAllMenuItem_Click" />
-                                        </ContextMenu>
-                                    </ListBox.ContextMenu>
-                                </ListBox>
-                            </Border>
-                        </TabItem>
+                    <Grid Grid.Row="1" Margin="0,6,0,0">
+                        <TabControl>
+                            <TabItem Header="Execution Output">
+                                <Border Margin="0,3,0,0"
+                                        CornerRadius="8"
+                                        Background="#0B0F14"
+                                        BorderBrush="#1F2A36"
+                                        BorderThickness="1"
+                                        SnapsToDevicePixels="True">
+                                    <ListBox x:Name="ExecutionOutputListBox"
+                                             SelectionMode="Extended"
+                                             FontFamily="Consolas"
+                                             FontSize="12"
+                                             Background="Transparent"
+                                             BorderThickness="0"
+                                             Foreground="#D7DEE7">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Text}" Foreground="{Binding Foreground}" />
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                        <ListBox.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="Copy Selected" Click="CopyOutputSelectedMenuItem_Click" />
+                                                <MenuItem Header="Copy All" Click="CopyOutputAllMenuItem_Click" />
+                                            </ContextMenu>
+                                        </ListBox.ContextMenu>
+                                    </ListBox>
+                                </Border>
+                            </TabItem>
 
-                        <TabItem Header="Diagnostics">
-                            <Border BorderBrush="#D5DAE1"
-                                    BorderThickness="1"
-                                    CornerRadius="8"
-                                    Background="White"
-                                    Padding="8">
-                                <ListBox x:Name="DiagnosticsListBox"
-                                         FontFamily="Consolas"
-                                         FontSize="12" />
-                            </Border>
-                        </TabItem>
-                    </TabControl>
+                            <TabItem Header="Diagnostics">
+                                <Border Margin="0,3,0,0"
+                                        CornerRadius="8"
+                                        Background="#0B0F14"
+                                        BorderBrush="#1F2A36"
+                                        BorderThickness="1"
+                                        SnapsToDevicePixels="True">
+                                    <ListBox x:Name="DiagnosticsListBox"
+                                             FontFamily="Consolas"
+                                             FontSize="12"
+                                             Background="Transparent"
+                                             BorderThickness="0"
+                                             Foreground="#D7DEE7" />
+                                </Border>
+                            </TabItem>
+                        </TabControl>
+
+                        <Button x:Name="CopyOutputButton"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Top"
+                                Margin="0,-4,8,0"
+                                Padding="8,2"
+                                Height="24"
+                                MinHeight="24"
+                                MinWidth="106"
+                                FontSize="12"
+                                Content="Copy Output"
+                                Click="CopyOutputButton_Click"
+                                Background="#455A64" />
+                    </Grid>
                 </Grid>
             </TabItem>
 

@@ -10,6 +10,8 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using Microsoft.Win32;
 
 namespace ITSwissArmyKnife.App;
 
@@ -19,10 +21,19 @@ public partial class MainWindow : Window
     private const int DynamicOptionsTimeoutMilliseconds = 20_000;
     private const string DynamicOptionsLoadingText = "Loading...";
     private const string DynamicOptionsUnavailableText = "(No options available)";
-    private static readonly Regex ProgressRegex = new(@"^\s*PROGRESS\s*:\s*(?<value>\d{1,3})\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private const string ProgressMarkerToken = "PROGRESS:";
+    private static readonly Regex ProgressMarkerRegex = new(@"\bPROGRESS\s*:", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex LeadingProgressValueRegex = new(@"^\s*(?<value>\d{1,3})", RegexOptions.Compiled);
+    private static readonly Brush OutputDefaultBrush = Brushes.Gainsboro;
+    private static readonly Brush OutputInfoBrush = Brushes.LightSkyBlue;
+    private static readonly Brush OutputStatusBrush = Brushes.Silver;
+    private static readonly Brush OutputWarningBrush = Brushes.Khaki;
+    private static readonly Brush OutputSuccessBrush = Brushes.LightGreen;
+    private static readonly Brush OutputErrorBrush = Brushes.LightCoral;
+    private static readonly Brush OutputWhatIfBrush = Brushes.SandyBrown;
 
     private readonly ModuleExecutionRunner _executionRunner = new();
-    private readonly ObservableCollection<string> _executionOutput = [];
+    private readonly ObservableCollection<ExecutionOutputEntry> _executionOutput = [];
     private readonly ObservableCollection<string> _diagnostics = [];
     private readonly ObservableCollection<CategoryItem> _categories = [];
     private readonly Dictionary<string, FrameworkElement> _parameterEditors = new(StringComparer.OrdinalIgnoreCase);
@@ -56,7 +67,6 @@ public partial class MainWindow : Window
         if (modulesRoot is null)
         {
             StatusText.Text = "No modules folder found. Set ITSAK_MODULES_ROOT to continue.";
-            ModulesRootText.Text = "Modules root: not found (expected env var ITSAK_MODULES_ROOT or sibling legacy repo).";
 
             _loadedModules = Array.Empty<ModuleDefinition>();
             ManagerModulesDataGrid.ItemsSource = _loadedModules;
@@ -70,8 +80,6 @@ public partial class MainWindow : Window
             ResetSelectionUI();
             return;
         }
-
-        ModulesRootText.Text = $"Modules root: {modulesRoot}";
 
         ModuleCatalog catalog;
         try
@@ -225,9 +233,7 @@ public partial class MainWindow : Window
                             return;
                         }
 
-                        var level = output.IsError ? "ERR" : "OUT";
-                        _executionOutput.Add($"[{output.Timestamp:HH:mm:ss}] {level} {output.Text}");
-                        ExecutionOutputListBox.ScrollIntoView(_executionOutput.LastOrDefault());
+                        AppendProcessOutput(output.Text, output.IsError, output.Timestamp);
                     });
                 },
                 _executionCancellation.Token,
@@ -391,8 +397,9 @@ public partial class MainWindow : Window
             host.Children.Add(editor);
 
             ParametersPanel.Children.Add(host);
-            _parameterEditors[parameter.Name] = editor;
-            WireParameterEditorChanged(module, parameter, editor);
+            var trackedEditor = ResolveTrackedEditor(editor);
+            _parameterEditors[parameter.Name] = trackedEditor;
+            WireParameterEditorChanged(module, parameter, trackedEditor);
         }
 
         if (!addedEditableParameter)
@@ -410,6 +417,52 @@ public partial class MainWindow : Window
     private FrameworkElement CreateEditorControl(ModuleDefinition module, ModuleParameterDefinition parameter)
     {
         var type = parameter.Type?.Trim() ?? string.Empty;
+        var defaultText = ConvertDefaultNodeToString(parameter.DefaultValue) ?? string.Empty;
+
+        if (type.Equals("folder", StringComparison.OrdinalIgnoreCase))
+        {
+            return CreatePathPickerEditor(
+                defaultText,
+                currentPath => ShowFolderPicker(currentPath),
+                () => RefreshDependentDynamicDropdowns(module, parameter.Name ?? string.Empty));
+        }
+
+        if (type.Equals("file", StringComparison.OrdinalIgnoreCase))
+        {
+            return CreatePathPickerEditor(
+                defaultText,
+                currentPath => ShowFilePicker(currentPath),
+                () => RefreshDependentDynamicDropdowns(module, parameter.Name ?? string.Empty));
+        }
+
+        if (type.Equals("drive", StringComparison.OrdinalIgnoreCase))
+        {
+            var comboBox = new ComboBox
+            {
+                MinWidth = 220,
+                IsEditable = true,
+                VerticalContentAlignment = VerticalAlignment.Center
+            };
+
+            var driveOptions = ResolveDriveOptions(parameter);
+            comboBox.ItemsSource = driveOptions;
+
+            if (!string.IsNullOrWhiteSpace(defaultText))
+            {
+                var normalizedDefault = NormalizeDriveValue(defaultText) ?? defaultText.Trim();
+                if (driveOptions.Contains(normalizedDefault, StringComparer.OrdinalIgnoreCase))
+                {
+                    comboBox.SelectedItem = driveOptions.First(option =>
+                        option.Equals(normalizedDefault, StringComparison.OrdinalIgnoreCase));
+                }
+                else
+                {
+                    comboBox.Text = normalizedDefault;
+                }
+            }
+
+            return comboBox;
+        }
 
         if (type.Equals("checkbox", StringComparison.OrdinalIgnoreCase))
         {
@@ -433,7 +486,8 @@ public partial class MainWindow : Window
             var comboBox = new ComboBox
             {
                 MinWidth = 220,
-                IsEditable = false
+                IsEditable = false,
+                VerticalContentAlignment = VerticalAlignment.Center
             };
 
             if (!string.IsNullOrWhiteSpace(parameter.PopulateScript))
@@ -446,10 +500,10 @@ public partial class MainWindow : Window
             {
                 var options = ResolveDropdownOptions(module, parameter, CollectUserParameters(module));
                 comboBox.ItemsSource = options;
-                var defaultText = ConvertDefaultNodeToString(parameter.DefaultValue);
-                if (!string.IsNullOrWhiteSpace(defaultText) && options.Contains(defaultText, StringComparer.OrdinalIgnoreCase))
+                var defaultOptionText = ConvertDefaultNodeToString(parameter.DefaultValue);
+                if (!string.IsNullOrWhiteSpace(defaultOptionText) && options.Contains(defaultOptionText, StringComparer.OrdinalIgnoreCase))
                 {
-                    comboBox.SelectedItem = options.First(option => option.Equals(defaultText, StringComparison.OrdinalIgnoreCase));
+                    comboBox.SelectedItem = options.First(option => option.Equals(defaultOptionText, StringComparison.OrdinalIgnoreCase));
                 }
                 else if (options.Count > 0)
                 {
@@ -462,9 +516,113 @@ public partial class MainWindow : Window
 
         return new TextBox
         {
-            Text = ConvertDefaultNodeToString(parameter.DefaultValue) ?? string.Empty,
+            Text = defaultText,
             MinWidth = 220
         };
+    }
+
+    private static FrameworkElement ResolveTrackedEditor(FrameworkElement editor)
+    {
+        return editor.Tag as FrameworkElement ?? editor;
+    }
+
+    private FrameworkElement CreatePathPickerEditor(
+        string initialText,
+        Func<string?, string?> browseHandler,
+        Action? onValueSelected)
+    {
+        var textBox = new TextBox
+        {
+            Text = initialText,
+            MinWidth = 220,
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+
+        var browseButton = new Button
+        {
+            Content = "Browse...",
+            MinWidth = 96,
+            MinHeight = 30,
+            Height = 30,
+            FontSize = 12,
+            Padding = new Thickness(10, 4, 10, 4),
+            Margin = new Thickness(8, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        browseButton.Click += (_, _) =>
+        {
+            var selectedPath = browseHandler(textBox.Text);
+            if (string.IsNullOrWhiteSpace(selectedPath))
+            {
+                return;
+            }
+
+            textBox.Text = selectedPath;
+            onValueSelected?.Invoke();
+        };
+
+        var host = new Grid();
+        host.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        host.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        host.Children.Add(textBox);
+        Grid.SetColumn(browseButton, 1);
+        host.Children.Add(browseButton);
+
+        // Keep value tracking on the actual input control.
+        host.Tag = textBox;
+        return host;
+    }
+
+    private static string? ShowFolderPicker(string? currentPath)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Select folder",
+            Multiselect = false
+        };
+
+        if (!string.IsNullOrWhiteSpace(currentPath) && Directory.Exists(currentPath))
+        {
+            dialog.InitialDirectory = currentPath;
+            dialog.FolderName = currentPath;
+        }
+
+        return dialog.ShowDialog() == true
+            ? dialog.FolderName
+            : null;
+    }
+
+    private static string? ShowFilePicker(string? currentPath)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Select file",
+            Filter = "All files (*.*)|*.*",
+            AddExtension = false,
+            OverwritePrompt = false,
+            CheckPathExists = true,
+            RestoreDirectory = true
+        };
+
+        if (!string.IsNullOrWhiteSpace(currentPath))
+        {
+            var directory = Path.GetDirectoryName(currentPath);
+            if (!string.IsNullOrWhiteSpace(directory) && Directory.Exists(directory))
+            {
+                dialog.InitialDirectory = directory;
+            }
+
+            var fileName = Path.GetFileName(currentPath);
+            if (!string.IsNullOrWhiteSpace(fileName))
+            {
+                dialog.FileName = fileName;
+            }
+        }
+
+        return dialog.ShowDialog() == true
+            ? dialog.FileName
+            : null;
     }
 
     private void WireParameterEditorChanged(ModuleDefinition module, ModuleParameterDefinition parameter, FrameworkElement editor)
@@ -638,6 +796,57 @@ public partial class MainWindow : Window
 
         comboBox.SelectedItem = options.First(option => option.Equals(candidate, StringComparison.OrdinalIgnoreCase));
         return true;
+    }
+
+    private static IReadOnlyList<string> ResolveDriveOptions(ModuleParameterDefinition parameter)
+    {
+        var options = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var option in parameter.Options ?? Array.Empty<string>())
+        {
+            if (string.IsNullOrWhiteSpace(option))
+            {
+                continue;
+            }
+
+            var normalized = NormalizeDriveValue(option) ?? option.Trim();
+            options.Add(normalized);
+        }
+
+        foreach (var drive in DriveInfo.GetDrives())
+        {
+            var normalized = NormalizeDriveValue(drive.Name);
+            if (!string.IsNullOrWhiteSpace(normalized))
+            {
+                options.Add(normalized);
+            }
+        }
+
+        return options
+            .OrderBy(option => option, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    private static string? NormalizeDriveValue(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var trimmed = value.Trim();
+
+        if (trimmed.Length >= 2 && char.IsLetter(trimmed[0]) && trimmed[1] == ':')
+        {
+            return $"{char.ToUpperInvariant(trimmed[0])}:";
+        }
+
+        if (trimmed.Length == 1 && char.IsLetter(trimmed[0]))
+        {
+            return $"{char.ToUpperInvariant(trimmed[0])}:";
+        }
+
+        return trimmed;
     }
 
     private IReadOnlyList<string> ResolveDropdownOptions(
@@ -898,9 +1107,7 @@ public partial class MainWindow : Window
 
     private static string ResolvePopulateShellExecutable(string shell)
     {
-        var normalizedShell = string.IsNullOrWhiteSpace(shell)
-            ? "pwsh"
-            : shell.Trim().ToLowerInvariant();
+        var normalizedShell = NormalizeShellName(shell);
 
         foreach (var candidate in GetPopulateShellCandidates(normalizedShell))
         {
@@ -915,6 +1122,27 @@ public partial class MainWindow : Window
             "powershell" => "powershell.exe",
             "pwsh" => "pwsh.exe",
             _ => shell.Trim()
+        };
+    }
+
+    private static string NormalizeShellName(string shell)
+    {
+        if (string.IsNullOrWhiteSpace(shell))
+        {
+            return "pwsh";
+        }
+
+        var lowered = shell.Trim().ToLowerInvariant();
+        var compact = new string(lowered.Where(char.IsLetterOrDigit).ToArray());
+        return compact switch
+        {
+            "windowspowershell" => "powershell",
+            "windowspowershellv10" => "powershell",
+            "powershell" => "powershell",
+            "powershellexe" => "powershell",
+            "pwsh" => "pwsh",
+            "pwshexe" => "pwsh",
+            _ => lowered
         };
     }
 
@@ -1162,7 +1390,7 @@ public partial class MainWindow : Window
         }
 
         lines.Add("Output:");
-        lines.AddRange(_executionOutput);
+        lines.AddRange(_executionOutput.Select(line => line.Text));
 
         File.WriteAllLines(filePath, lines);
         return filePath;
@@ -1182,8 +1410,63 @@ public partial class MainWindow : Window
 
     private void AppendOutput(string message)
     {
-        _executionOutput.Add($"[{DateTimeOffset.Now:HH:mm:ss}] {message}");
+        var line = $"[{DateTimeOffset.Now:HH:mm:ss}] {message}";
+        _executionOutput.Add(new ExecutionOutputEntry(line, ResolveOutputBrush(line, isError: false)));
         ExecutionOutputListBox.ScrollIntoView(_executionOutput.LastOrDefault());
+    }
+
+    private void AppendProcessOutput(string message, bool isError, DateTimeOffset timestamp)
+    {
+        var line = isError
+            ? $"[{timestamp:HH:mm:ss}] ERR {message}"
+            : $"[{timestamp:HH:mm:ss}] {message}";
+        _executionOutput.Add(new ExecutionOutputEntry(line, ResolveOutputBrush(line, isError)));
+        ExecutionOutputListBox.ScrollIntoView(_executionOutput.LastOrDefault());
+    }
+
+    private static Brush ResolveOutputBrush(string line, bool isError)
+    {
+        if (isError
+            || line.Contains(" ERR ", StringComparison.OrdinalIgnoreCase)
+            || line.Contains("[ERROR]", StringComparison.OrdinalIgnoreCase)
+            || line.Contains("Execution failed", StringComparison.OrdinalIgnoreCase))
+        {
+            return OutputErrorBrush;
+        }
+
+        if (line.Contains("[WARNING]", StringComparison.OrdinalIgnoreCase)
+            || line.Contains("timed out", StringComparison.OrdinalIgnoreCase)
+            || line.Contains("canceled", StringComparison.OrdinalIgnoreCase))
+        {
+            return OutputWarningBrush;
+        }
+
+        if (line.Contains("[OK]", StringComparison.OrdinalIgnoreCase)
+            || line.Contains("exit code 0", StringComparison.OrdinalIgnoreCase)
+            || line.Contains("completed successfully", StringComparison.OrdinalIgnoreCase))
+        {
+            return OutputSuccessBrush;
+        }
+
+        if (line.Contains("WHATIF", StringComparison.OrdinalIgnoreCase))
+        {
+            return OutputWhatIfBrush;
+        }
+
+        if (line.Contains("Starting module", StringComparison.OrdinalIgnoreCase)
+            || line.Contains("Script:", StringComparison.OrdinalIgnoreCase)
+            || line.Contains("Timeout:", StringComparison.OrdinalIgnoreCase)
+            || line.Contains("Saved log:", StringComparison.OrdinalIgnoreCase))
+        {
+            return OutputInfoBrush;
+        }
+
+        if (line.Contains("[Status]", StringComparison.OrdinalIgnoreCase))
+        {
+            return OutputStatusBrush;
+        }
+
+        return OutputDefaultBrush;
     }
 
     private void SetProgressIdle()
@@ -1209,15 +1492,29 @@ public partial class MainWindow : Window
             return false;
         }
 
-        var match = ProgressRegex.Match(line);
-        if (!match.Success)
+        var markerMatch = ProgressMarkerRegex.Match(line);
+        if (!markerMatch.Success)
         {
             return false;
         }
 
-        if (!int.TryParse(match.Groups["value"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var percent))
+        var markerIndex = line.IndexOf(ProgressMarkerToken, StringComparison.OrdinalIgnoreCase);
+        if (markerIndex < 0)
         {
-            return false;
+            // Marker matched with extra whitespace formatting; still suppress from output.
+            return true;
+        }
+
+        var payload = line[(markerIndex + ProgressMarkerToken.Length)..];
+        var valueMatch = LeadingProgressValueRegex.Match(payload);
+        if (!valueMatch.Success)
+        {
+            return true;
+        }
+
+        if (!int.TryParse(valueMatch.Groups["value"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var percent))
+        {
+            return true;
         }
 
         percent = Math.Clamp(percent, 0, 100);
@@ -1258,8 +1555,11 @@ public partial class MainWindow : Window
     private void CopyOutputToClipboard(bool selectedOnly)
     {
         var lines = selectedOnly
-            ? ExecutionOutputListBox.SelectedItems.Cast<object>().Select(item => item?.ToString() ?? string.Empty).ToArray()
-            : _executionOutput.ToArray();
+            ? ExecutionOutputListBox.SelectedItems
+                .Cast<object>()
+                .Select(item => item is ExecutionOutputEntry entry ? entry.Text : item?.ToString() ?? string.Empty)
+                .ToArray()
+            : _executionOutput.Select(line => line.Text).ToArray();
 
         if (lines.Length == 0)
         {
@@ -1364,5 +1664,20 @@ public partial class MainWindow : Window
         public ModuleDefinition Module { get; }
 
         public string Display => Module.Name;
+    }
+
+    private sealed class ExecutionOutputEntry
+    {
+        public ExecutionOutputEntry(string text, Brush foreground)
+        {
+            Text = text;
+            Foreground = foreground;
+        }
+
+        public string Text { get; }
+
+        public Brush Foreground { get; }
+
+        public override string ToString() => Text;
     }
 }

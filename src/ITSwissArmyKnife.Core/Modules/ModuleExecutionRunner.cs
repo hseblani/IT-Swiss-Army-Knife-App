@@ -270,10 +270,11 @@ if (Test-Path -LiteralPath $ParamsPath) {
         }
 
         // Legacy create-user flow: if OfflineWinDir is set, force OfflineMode for script compatibility.
-        if (scriptByName.ContainsKey("OfflineMode")
+        if (module.Id.Equals("user-create", StringComparison.OrdinalIgnoreCase)
+            && scriptByName.ContainsKey("OfflineMode")
             && scriptByName.ContainsKey("OfflineWinDir")
-            && bound.TryGetValue("OfflineWinDir", out var offlineWinDirValue)
-            && !string.IsNullOrWhiteSpace(offlineWinDirValue?.ToString()))
+            && bound.TryGetValue("OfflineWinDir", out var offlineWinDirParameter)
+            && !string.IsNullOrWhiteSpace(offlineWinDirParameter.Value?.ToString()))
         {
             bound["OfflineMode"] = new BoundParameter("OfflineMode", scriptByName["OfflineMode"].TypeName, true);
         }
@@ -568,9 +569,7 @@ if (Test-Path -LiteralPath $ParamsPath) {
 
     private static string ResolveShellExecutable(string shell)
     {
-        var normalizedShell = string.IsNullOrWhiteSpace(shell)
-            ? "pwsh"
-            : shell.Trim().ToLowerInvariant();
+        var normalizedShell = NormalizeShellName(shell);
 
         foreach (var candidate in GetShellCandidates(normalizedShell))
         {
@@ -585,6 +584,27 @@ if (Test-Path -LiteralPath $ParamsPath) {
             "powershell" => "powershell.exe",
             "pwsh" => "pwsh.exe",
             _ => shell.Trim()
+        };
+    }
+
+    private static string NormalizeShellName(string shell)
+    {
+        if (string.IsNullOrWhiteSpace(shell))
+        {
+            return "pwsh";
+        }
+
+        var lowered = shell.Trim().ToLowerInvariant();
+        var compact = new string(lowered.Where(char.IsLetterOrDigit).ToArray());
+        return compact switch
+        {
+            "windowspowershell" => "powershell",
+            "windowspowershellv10" => "powershell",
+            "powershell" => "powershell",
+            "powershellexe" => "powershell",
+            "pwsh" => "pwsh",
+            "pwshexe" => "pwsh",
+            _ => lowered
         };
     }
 
