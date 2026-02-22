@@ -2,11 +2,464 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:ITSwissArmyKnife.App"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
-        Title="MainWindow" Height="450" Width="800">
-    <Grid>
+        Title="IT Swiss-Army Knife App"
+        Icon="app.ico"
+        WindowStartupLocation="CenterScreen"
+        MinHeight="860"
+        MinWidth="1070"
+        Height="1000"
+        Width="1100"
+        Background="#F4F6F9">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="16,10" />
+            <Setter Property="Margin" Value="0,0,8,0" />
+            <Setter Property="MinHeight" Value="42" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Background" Value="#1F5FA8" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="7">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
 
+        <Style TargetType="GroupBox">
+            <Setter Property="Margin" Value="0,0,0,10" />
+            <Setter Property="Padding" Value="8" />
+            <Setter Property="BorderBrush" Value="#D5DAE1" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Background" Value="White" />
+        </Style>
+
+        <Style TargetType="ComboBox">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Padding" Value="8,1" />
+            <Setter Property="Background" Value="#F7FBFF" />
+            <Setter Property="Foreground" Value="#13253D" />
+            <Setter Property="BorderBrush" Value="#7BA8D8" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Background" Value="#F7FBFF" />
+                    <Setter Property="Foreground" Value="#13253D" />
+                    <Setter Property="BorderBrush" Value="#7BA8D8" />
+                    <Setter Property="Opacity" Value="1" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style TargetType="TextBox">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Padding" Value="8,1" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="White" />
+            <Setter Property="Foreground" Value="#13253D" />
+            <Setter Property="BorderBrush" Value="#BFCBD9" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="Background" Value="White" />
+            <Setter Property="Foreground" Value="#13253D" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Style.Triggers>
+                <Trigger Property="IsHighlighted" Value="True">
+                    <Setter Property="Background" Value="#EEF5FD" />
+                </Trigger>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="#1F5FA8" />
+                    <Setter Property="Foreground" Value="White" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="ParameterToggleSwitchStyle" TargetType="ToggleButton">
+            <Setter Property="Width" Value="44" />
+            <Setter Property="Height" Value="22" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Background" Value="#CBD5E1" />
+            <Setter Property="BorderBrush" Value="#94A3B8" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Grid Width="{TemplateBinding Width}" Height="{TemplateBinding Height}">
+                            <Border x:Name="Track"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="11" />
+
+                            <Ellipse x:Name="Thumb"
+                                     Width="16"
+                                     Height="16"
+                                     Margin="2,0,0,0"
+                                     HorizontalAlignment="Left"
+                                     VerticalAlignment="Center"
+                                     Fill="White"
+                                     Stroke="#B8C2CE"
+                                     StrokeThickness="1" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="#1F7A4C" />
+                                <Setter TargetName="Track" Property="BorderBrush" Value="#1F7A4C" />
+                                <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" />
+                                <Setter TargetName="Thumb" Property="Margin" Value="0,0,2,0" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Track" Property="BorderBrush" Value="#4A5A6B" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Track" Property="Opacity" Value="0.55" />
+                                <Setter TargetName="Thumb" Property="Opacity" Value="0.55" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ModuleListItemStyle" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0,0,10,10" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Card"
+                                Width="300"
+                                Padding="10"
+                                CornerRadius="9"
+                                BorderBrush="#D9E0E8"
+                                BorderThickness="1"
+                                Background="White">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Card" Property="BorderBrush" Value="#7BA8D8" />
+                                <Setter TargetName="Card" Property="Background" Value="#F7FBFF" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Card" Property="BorderBrush" Value="#1F5FA8" />
+                                <Setter TargetName="Card" Property="Background" Value="#EEF5FD" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Margin="0,0,0,3" Padding="12" CornerRadius="10" Background="#13253D">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="IT Swiss-Army Knife App" FontSize="24" Foreground="White" FontWeight="SemiBold" />
+                    <TextBlock x:Name="StatusText" Margin="0,6,0,0" FontSize="13" Foreground="#DCE8F8" Text="Loading modules..." />
+                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <ProgressBar x:Name="ExecutionProgressBar"
+                                     Width="300"
+                                     Height="12"
+                                     Minimum="0"
+                                     Maximum="100"
+                                     Value="0"
+                                     Foreground="#46A0FF"
+                                     Background="#2A3F5C" />
+                        <TextBlock x:Name="ExecutionProgressText"
+                                   Margin="10,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Foreground="#DCE8F8"
+                                   FontWeight="SemiBold"
+                                   Text="Idle" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center">
+                    <TextBlock Text="Timeout (min):"
+                               Margin="0,0,8,0"
+                               VerticalAlignment="Center"
+                               Foreground="#DCE8F8"
+                               FontWeight="SemiBold" />
+                    <TextBox x:Name="TimeoutMinutesTextBox"
+                             Width="70"
+                             Text="20"
+                             Margin="0,0,14,0"
+                             VerticalContentAlignment="Center"
+                             HorizontalContentAlignment="Center" />
+                    <Button x:Name="RefreshButton" Content="Refresh" MinWidth="100" Click="RefreshButton_Click" />
+                    <Button x:Name="RunButton" Content="Run Selected" MinWidth="130" Click="RunButton_Click" />
+                    <Button x:Name="StopButton" Content="Stop" MinWidth="100" IsEnabled="False" Click="StopButton_Click" Background="#C0392B" />
+                    <Button x:Name="ClearOutputButton" Content="Clear Output" MinWidth="120" Click="ClearOutputButton_Click" Background="#546E7A" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <TabControl Grid.Row="1">
+            <TabItem Header="IT Swiss-Army Knife">
+                <Grid Margin="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="400" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="320" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <GroupBox Grid.Column="0" Header="Modules" Margin="0,0,10,10">
+                            <TreeView x:Name="ModuleTreeView"
+                                      BorderThickness="0"
+                                      SelectedItemChanged="ModuleTreeView_SelectedItemChanged">
+                                <TreeView.ItemContainerStyle>
+                                    <Style TargetType="TreeViewItem">
+                                        <Setter Property="IsExpanded" Value="True" />
+                                    </Style>
+                                </TreeView.ItemContainerStyle>
+                                <TreeView.ItemTemplate>
+                                    <HierarchicalDataTemplate ItemsSource="{Binding Modules}">
+                                        <TextBlock Text="{Binding Display}" FontWeight="SemiBold" />
+                                    </HierarchicalDataTemplate>
+                                </TreeView.ItemTemplate>
+                            </TreeView>
+                        </GroupBox>
+
+                        <Grid Grid.Column="1" Margin="0,0,0,10">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <GroupBox Grid.Row="0" Header="Description" Margin="0,0,0,8">
+                                <TextBlock x:Name="SelectedModuleHeaderText"
+                                            FontSize="14"
+                                            FontWeight="SemiBold"
+                                            LineHeight="18"
+                                            LineStackingStrategy="BlockLineHeight"
+                                            MaxHeight="36"
+                                            TextWrapping="Wrap"
+                                            TextTrimming="CharacterEllipsis"
+                                            Text="Selected: (none)" />
+                            </GroupBox>
+
+                            <GroupBox Grid.Row="1" Header="Parameters" Margin="0">
+                                <ScrollViewer x:Name="ParametersScrollViewer" VerticalScrollBarVisibility="Auto">
+                                    <StackPanel x:Name="ParametersPanel" Margin="8" />
+                                </ScrollViewer>
+                            </GroupBox>
+                        </Grid>
+                    </Grid>
+
+                    <Grid Grid.Row="1" Margin="0,6,0,0">
+                        <TabControl>
+                            <TabItem Header="Execution Output">
+                                <Border Margin="0,3,0,0"
+                                        CornerRadius="8"
+                                        Background="#0B0F14"
+                                        BorderBrush="#1F2A36"
+                                        BorderThickness="1"
+                                        SnapsToDevicePixels="True">
+                                    <ListBox x:Name="ExecutionOutputListBox"
+                                             SelectionMode="Extended"
+                                             FontFamily="Consolas"
+                                             FontSize="12"
+                                             Background="Transparent"
+                                             BorderThickness="0"
+                                             Foreground="#D7DEE7">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Text}" Foreground="{Binding Foreground}" />
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                        <ListBox.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="Copy Selected" Click="CopyOutputSelectedMenuItem_Click" />
+                                                <MenuItem Header="Copy All" Click="CopyOutputAllMenuItem_Click" />
+                                            </ContextMenu>
+                                        </ListBox.ContextMenu>
+                                    </ListBox>
+                                </Border>
+                            </TabItem>
+
+                            <TabItem Header="Diagnostics">
+                                <Border Margin="0,3,0,0"
+                                        CornerRadius="8"
+                                        Background="#0B0F14"
+                                        BorderBrush="#1F2A36"
+                                        BorderThickness="1"
+                                        SnapsToDevicePixels="True">
+                                    <ListBox x:Name="DiagnosticsListBox"
+                                             FontFamily="Consolas"
+                                             FontSize="12"
+                                             Background="Transparent"
+                                             BorderThickness="0"
+                                             Foreground="#D7DEE7" />
+                                </Border>
+                            </TabItem>
+                        </TabControl>
+
+                        <Button x:Name="CopyOutputButton"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Top"
+                                Margin="0,-4,8,0"
+                                Padding="8,2"
+                                Height="24"
+                                MinHeight="24"
+                                MinWidth="106"
+                                FontSize="12"
+                                Content="Copy Output"
+                                Click="CopyOutputButton_Click"
+                                Background="#455A64" />
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="Module Manager">
+                <Grid Margin="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBox x:Name="ManagerModulesPathTextBox"
+                                 Grid.Column="0"
+                                 Margin="0,0,10,0"
+                                 IsReadOnly="True"
+                                 Text="Select modules folder..." />
+                        <Button x:Name="ManagerBrowseButton"
+                                Grid.Column="1"
+                                Content="Browse"
+                                MinWidth="100"
+                                Click="ManagerBrowseButton_Click" />
+                        <Button x:Name="ManagerRefreshButton"
+                                Grid.Column="2"
+                                Content="Refresh"
+                                MinWidth="100"
+                                Margin="0,0,0,0"
+                                Click="ManagerRefreshButton_Click" />
+                    </Grid>
+
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="330" />
+                            <ColumnDefinition Width="72" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <GroupBox Grid.Column="0" Header="Categories and Modules" Margin="0,0,10,0">
+                            <TreeView x:Name="ManagerTreeView"
+                                      BorderThickness="0"
+                                      SelectedItemChanged="ManagerTreeView_SelectedItemChanged" />
+                        </GroupBox>
+
+                        <StackPanel Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    HorizontalAlignment="Center">
+                            <Button x:Name="ManagerMoveUpButton"
+                                    Width="44"
+                                    Height="34"
+                                    Margin="0,0,0,6"
+                                    Content="▲"
+                                    Click="ManagerMoveUpButton_Click" />
+                            <Button x:Name="ManagerMoveDownButton"
+                                    Width="44"
+                                    Height="34"
+                                    Margin="0,0,0,6"
+                                    Content="▼"
+                                    Click="ManagerMoveDownButton_Click" />
+                            <Button x:Name="ManagerMoveToCategoryButton"
+                                    Width="60"
+                                    Height="34"
+                                    Content="Move"
+                                    Click="ManagerMoveToCategoryButton_Click" />
+                        </StackPanel>
+
+                        <GroupBox Grid.Column="2" Header="Edit Selected Item" Margin="10,0,0,0">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="ManagerDetailsPanel" Margin="8">
+                                    <TextBlock Text="Nothing selected."
+                                               Foreground="DimGray"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,24,0,0" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </GroupBox>
+                    </Grid>
+
+                    <Grid Grid.Row="2" Margin="0,10,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Left">
+                            <Button x:Name="ManagerAddCategoryButton" Content="+ Category" MinWidth="96" Click="ManagerAddCategoryButton_Click" Background="#10B981" />
+                            <Button x:Name="ManagerAddModuleButton" Content="+ Module" MinWidth="96" Click="ManagerAddModuleButton_Click" Background="#10B981" />
+                            <Button x:Name="ManagerDeleteButton" Content="Delete" MinWidth="78" Click="ManagerDeleteButton_Click" Background="#C0392B" />
+                            <Button x:Name="ManagerRestoreButton" Content="Restore" MinWidth="82" Click="ManagerRestoreButton_Click" Background="#1D3ECF" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button x:Name="ManagerApplyButton" Content="Apply Changes" MinWidth="120" Click="ManagerApplyButton_Click" Background="#10B981" />
+                            <Button x:Name="ManagerSaveCategoriesButton" Content="Save Categories" MinWidth="130" Click="ManagerSaveCategoriesButton_Click" />
+                            <Button x:Name="ManagerSaveAllButton" Content="Save All" MinWidth="100" Click="ManagerSaveAllButton_Click" Background="#F59E0B" />
+                            <Button x:Name="ManagerCancelButton" Content="Cancel" MinWidth="90" Click="ManagerCancelButton_Click" Background="#6B7280" />
+                        </StackPanel>
+
+                        <TextBlock x:Name="ManagerStatusText"
+                                   Grid.Row="1"
+                                   Grid.ColumnSpan="2"
+                                   Margin="0,8,0,0"
+                                   FontFamily="Consolas"
+                                   Text="Select a category or module to edit." />
+                    </Grid>
+                </Grid>
+            </TabItem>
+        </TabControl>
     </Grid>
 </Window>
