@@ -37,12 +37,21 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<string> _diagnostics = [];
     private readonly ObservableCollection<CategoryItem> _categories = [];
     private readonly Dictionary<string, FrameworkElement> _parameterEditors = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<ManagerCategoryRecord> _managerCategories = [];
 
     private IReadOnlyList<ModuleDefinition> _loadedModules = Array.Empty<ModuleDefinition>();
     private ModuleDefinition? _selectedModule;
     private CancellationTokenSource? _executionCancellation;
     private bool _hasProgressUpdates;
     private bool _isRefreshingDynamicDropdowns;
+    private string? _modulesRootOverride;
+    private string? _currentModulesRoot;
+    private object? _managerSelectedItem;
+    private bool _managerHasChanges;
+    private TextBox? _managerNameEditor;
+    private TextBox? _managerOrderEditor;
+    private ComboBox? _managerCategoryEditor;
+    private TextBox? _managerDescriptionEditor;
 
     public MainWindow()
     {
@@ -67,19 +76,24 @@ public partial class MainWindow : Window
         if (modulesRoot is null)
         {
             StatusText.Text = "No modules folder found. Set ITSAK_MODULES_ROOT to continue.";
+            _currentModulesRoot = null;
 
             _loadedModules = Array.Empty<ModuleDefinition>();
-            ManagerModulesDataGrid.ItemsSource = _loadedModules;
             _categories.Clear();
 
             _diagnostics.Clear();
             _diagnostics.Add("[ERROR] Could not resolve modules directory.");
             _diagnostics.Add("Set environment variable ITSAK_MODULES_ROOT to a valid modules folder path.");
             ManagerStatusText.Text = "Module manager unavailable until modules path is configured.";
+            ManagerModulesPathTextBox.Text = "Select modules folder...";
+            ClearManagerWorkspace();
 
             ResetSelectionUI();
             return;
         }
+
+        _currentModulesRoot = modulesRoot;
+        ManagerModulesPathTextBox.Text = modulesRoot;
 
         ModuleCatalog catalog;
         try
@@ -89,20 +103,20 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             StatusText.Text = "Failed to load module catalog.";
+            _currentModulesRoot = null;
             _loadedModules = Array.Empty<ModuleDefinition>();
-            ManagerModulesDataGrid.ItemsSource = _loadedModules;
             _categories.Clear();
 
             _diagnostics.Clear();
             _diagnostics.Add($"[ERROR] {ex.Message}");
             ManagerStatusText.Text = "Module manager unavailable.";
+            ClearManagerWorkspace();
 
             ResetSelectionUI();
             return;
         }
 
         _loadedModules = catalog.Modules;
-        ManagerModulesDataGrid.ItemsSource = _loadedModules;
 
         _diagnostics.Clear();
         if (catalog.Messages.Count == 0)
@@ -118,20 +132,14 @@ public partial class MainWindow : Window
         }
 
         RebuildModuleTree();
+        InitializeManagerWorkspace(modulesRoot, catalog.Modules);
 
         var missingScriptCount = _loadedModules.Count(module => !module.RunScriptExists);
         var categoryCount = _loadedModules.Select(module => module.Category).Distinct(StringComparer.OrdinalIgnoreCase).Count();
         StatusText.Text = $"Loaded {_loadedModules.Count} modules across {categoryCount} categories. Missing scripts: {missingScriptCount}.";
-        ManagerStatusText.Text = "Select a module to manage.";
-
-        if (_loadedModules.Count > 0)
-        {
-            ManagerModulesDataGrid.SelectedIndex = 0;
-        }
-        else
-        {
-            ResetSelectionUI();
-        }
+        ManagerStatusText.Text = _managerCategories.Count == 0
+            ? "No categories/modules found."
+            : "Select a category or module to edit.";
     }
 
     private void RebuildModuleTree()
@@ -308,39 +316,6 @@ public partial class MainWindow : Window
     private void CopyOutputAllMenuItem_Click(object sender, RoutedEventArgs e)
     {
         CopyOutputToClipboard(selectedOnly: false);
-    }
-
-    private void ManagerModulesDataGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (ManagerModulesDataGrid.SelectedItem is not ModuleDefinition module)
-        {
-            ManagerStatusText.Text = "Select a module to manage.";
-            return;
-        }
-
-        ManagerStatusText.Text = $"Selected: {module.Category} / {module.Name} | Manifest: {module.ManifestPath}";
-    }
-
-    private void OpenModuleFolderButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (ManagerModulesDataGrid.SelectedItem is not ModuleDefinition module)
-        {
-            ManagerStatusText.Text = "Select a module first.";
-            return;
-        }
-
-        if (!Directory.Exists(module.ModuleDirectory))
-        {
-            ManagerStatusText.Text = "Module directory was not found on disk.";
-            return;
-        }
-
-        Process.Start(new ProcessStartInfo
-        {
-            FileName = "explorer.exe",
-            Arguments = $"\"{module.ModuleDirectory}\"",
-            UseShellExecute = true
-        });
     }
 
     private void BuildParameterEditor(ModuleDefinition module)
@@ -1581,8 +1556,20 @@ public partial class MainWindow : Window
         RefreshButton.IsEnabled = !isRunning;
         ClearOutputButton.IsEnabled = !isRunning;
         ModuleTreeView.IsEnabled = !isRunning;
-        ManagerModulesDataGrid.IsEnabled = !isRunning;
-        OpenModuleFolderButton.IsEnabled = !isRunning;
+        ManagerBrowseButton.IsEnabled = !isRunning;
+        ManagerRefreshButton.IsEnabled = !isRunning;
+        ManagerTreeView.IsEnabled = !isRunning;
+        ManagerMoveUpButton.IsEnabled = !isRunning;
+        ManagerMoveDownButton.IsEnabled = !isRunning;
+        ManagerMoveToCategoryButton.IsEnabled = !isRunning;
+        ManagerAddCategoryButton.IsEnabled = !isRunning;
+        ManagerAddModuleButton.IsEnabled = !isRunning;
+        ManagerDeleteButton.IsEnabled = !isRunning;
+        ManagerRestoreButton.IsEnabled = !isRunning;
+        ManagerApplyButton.IsEnabled = !isRunning;
+        ManagerSaveCategoriesButton.IsEnabled = !isRunning;
+        ManagerSaveAllButton.IsEnabled = !isRunning;
+        ManagerCancelButton.IsEnabled = !isRunning;
     }
 
     private void ResetSelectionUI()
@@ -1599,8 +1586,13 @@ public partial class MainWindow : Window
         ParametersScrollViewer.ScrollToVerticalOffset(0);
     }
 
-    private static string? ResolveModulesRoot()
+    private string? ResolveModulesRoot()
     {
+        if (!string.IsNullOrWhiteSpace(_modulesRootOverride) && Directory.Exists(_modulesRootOverride))
+        {
+            return Path.GetFullPath(_modulesRootOverride);
+        }
+
         var fromEnvironment = Environment.GetEnvironmentVariable(ModulesRootVariableName);
         if (!string.IsNullOrWhiteSpace(fromEnvironment) && Directory.Exists(fromEnvironment))
         {
@@ -1611,6 +1603,12 @@ public partial class MainWindow : Window
         if (repoRoot is null)
         {
             return null;
+        }
+
+        var localModules = Path.GetFullPath(Path.Combine(repoRoot.FullName, "modules"));
+        if (Directory.Exists(localModules))
+        {
+            return localModules;
         }
 
         var siblingLegacyModules = Path.GetFullPath(Path.Combine(repoRoot.FullName, "..", "IT Swiss-Army Knife", "modules"));

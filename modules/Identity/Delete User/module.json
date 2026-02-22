@@ -1,0 +1,62 @@
+{
+  "Id": "user-delete",
+  "Name": "Delete User",
+  "Category": "Identity",
+  "Order": 3,
+  "Shell": "Pwsh",
+  "Description": "Safely delete a local Windows user account with built-in protection options.",
+  "RunPath": "run.ps1",
+  "Params": [
+    {
+      "name": "WhatIfMode",
+      "label": "Dry Run (WhatIf)",
+      "type": "checkbox",
+      "required": false,
+      "default": true
+    },
+    {
+      "name": "InfoNote",
+      "type": "info",
+      "default": "Safely delete a local Windows user account with built-in protection options."
+    },
+    {
+      "name": "OfflineWindowsPath",
+      "label": "Offline SAM Hive File (optional)",
+      "type": "file",
+      "required": false,
+      "default": "",
+      "filter": "SAM Hive|SAM|All Files|*.*",
+      "description": "Browse to the SAM file (e.g., E:\\Windows\\System32\\Config\\SAM). Leave empty to use current Windows."
+    },
+    {
+      "name": "TargetUser",
+      "label": "Target User (to Delete)",
+      "type": "dropdown",
+      "required": true,
+      "default": "",
+      "options": [],
+      "dynamic": true,
+      "populateScript": "..\\..\\_shared\\populate_users.ps1",
+      "populateArgs": [
+        "OfflineWindowsPath",
+        "AllowProtectedAccounts"
+      ]
+    },
+    {
+      "name": "AllowProtectedAccounts",
+      "label": "DANGER: Allow built-in accounts (Administrator/Guest...)",
+      "type": "checkbox",
+      "required": false,
+      "default": false,
+      "description": "Off by default to prevent lockouts."
+    }
+  ],
+  "id": "user-delete",
+  "name": "Delete User",
+  "category": "Identity",
+  "order": 3,
+  "description": "Safely delete a local Windows user account with built-in protection options.",
+  "requiresAdmin": false,
+  "shell": "Pwsh",
+  "runPath": "run.ps1"
+}

@@ -354,47 +354,109 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,10">
-                        <TextBlock DockPanel.Dock="Left"
-                                   Text="Manifest and module inventory workspace"
-                                   VerticalAlignment="Center"
-                                   FontWeight="SemiBold" />
-                        <Button x:Name="OpenModuleFolderButton"
-                                DockPanel.Dock="Right"
-                                Content="Open Selected Folder"
-                                MinWidth="160"
-                                Click="OpenModuleFolderButton_Click" />
-                    </DockPanel>
+                    <Grid Grid.Row="0" Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
 
-                    <DataGrid x:Name="ManagerModulesDataGrid"
-                              Grid.Row="1"
-                              AutoGenerateColumns="False"
-                              IsReadOnly="True"
-                              CanUserAddRows="False"
-                              CanUserDeleteRows="False"
-                              SelectionMode="Single"
-                              SelectionChanged="ManagerModulesDataGrid_SelectionChanged"
-                              AlternatingRowBackground="#F7F7F7">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="160" />
-                            <DataGridTextColumn Header="Module" Binding="{Binding Name}" Width="250" />
-                            <DataGridTextColumn Header="Order" Binding="{Binding Order}" Width="80" />
-                            <DataGridTextColumn Header="Manifest" Binding="{Binding ManifestPath}" Width="*" />
-                            <DataGridCheckBoxColumn Header="Run Script" Binding="{Binding RunScriptExists}" Width="100" />
-                        </DataGrid.Columns>
-                    </DataGrid>
+                        <TextBox x:Name="ManagerModulesPathTextBox"
+                                 Grid.Column="0"
+                                 Margin="0,0,10,0"
+                                 IsReadOnly="True"
+                                 Text="Select modules folder..." />
+                        <Button x:Name="ManagerBrowseButton"
+                                Grid.Column="1"
+                                Content="Browse"
+                                MinWidth="100"
+                                Click="ManagerBrowseButton_Click" />
+                        <Button x:Name="ManagerRefreshButton"
+                                Grid.Column="2"
+                                Content="Refresh"
+                                MinWidth="100"
+                                Margin="0,0,0,0"
+                                Click="ManagerRefreshButton_Click" />
+                    </Grid>
 
-                    <Border Grid.Row="2"
-                            Margin="0,10,0,0"
-                            Padding="8"
-                            BorderBrush="#D5DAE1"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Background="White">
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="330" />
+                            <ColumnDefinition Width="72" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <GroupBox Grid.Column="0" Header="Categories and Modules" Margin="0,0,10,0">
+                            <TreeView x:Name="ManagerTreeView"
+                                      BorderThickness="0"
+                                      SelectedItemChanged="ManagerTreeView_SelectedItemChanged" />
+                        </GroupBox>
+
+                        <StackPanel Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    HorizontalAlignment="Center">
+                            <Button x:Name="ManagerMoveUpButton"
+                                    Width="44"
+                                    Height="34"
+                                    Margin="0,0,0,6"
+                                    Content="▲"
+                                    Click="ManagerMoveUpButton_Click" />
+                            <Button x:Name="ManagerMoveDownButton"
+                                    Width="44"
+                                    Height="34"
+                                    Margin="0,0,0,6"
+                                    Content="▼"
+                                    Click="ManagerMoveDownButton_Click" />
+                            <Button x:Name="ManagerMoveToCategoryButton"
+                                    Width="60"
+                                    Height="34"
+                                    Content="Move"
+                                    Click="ManagerMoveToCategoryButton_Click" />
+                        </StackPanel>
+
+                        <GroupBox Grid.Column="2" Header="Edit Selected Item" Margin="10,0,0,0">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="ManagerDetailsPanel" Margin="8">
+                                    <TextBlock Text="Nothing selected."
+                                               Foreground="DimGray"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,24,0,0" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </GroupBox>
+                    </Grid>
+
+                    <Grid Grid.Row="2" Margin="0,10,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Left">
+                            <Button x:Name="ManagerAddCategoryButton" Content="+ Category" MinWidth="96" Click="ManagerAddCategoryButton_Click" Background="#10B981" />
+                            <Button x:Name="ManagerAddModuleButton" Content="+ Module" MinWidth="96" Click="ManagerAddModuleButton_Click" Background="#10B981" />
+                            <Button x:Name="ManagerDeleteButton" Content="Delete" MinWidth="78" Click="ManagerDeleteButton_Click" Background="#C0392B" />
+                            <Button x:Name="ManagerRestoreButton" Content="Restore" MinWidth="82" Click="ManagerRestoreButton_Click" Background="#1D3ECF" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button x:Name="ManagerApplyButton" Content="Apply Changes" MinWidth="120" Click="ManagerApplyButton_Click" Background="#10B981" />
+                            <Button x:Name="ManagerSaveCategoriesButton" Content="Save Categories" MinWidth="130" Click="ManagerSaveCategoriesButton_Click" />
+                            <Button x:Name="ManagerSaveAllButton" Content="Save All" MinWidth="100" Click="ManagerSaveAllButton_Click" Background="#F59E0B" />
+                            <Button x:Name="ManagerCancelButton" Content="Cancel" MinWidth="90" Click="ManagerCancelButton_Click" Background="#6B7280" />
+                        </StackPanel>
+
                         <TextBlock x:Name="ManagerStatusText"
+                                   Grid.Row="1"
+                                   Grid.ColumnSpan="2"
+                                   Margin="0,8,0,0"
                                    FontFamily="Consolas"
-                                   Text="Select a module to manage." />
-                    </Border>
+                                   Text="Select a category or module to edit." />
+                    </Grid>
                 </Grid>
             </TabItem>
         </TabControl>

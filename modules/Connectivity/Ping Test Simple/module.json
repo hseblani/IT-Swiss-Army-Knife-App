@@ -1,0 +1,30 @@
+{
+  "name": "Ping Test Simple",
+  "category": "Connectivity",
+  "Order": 1,
+  "description": "Simple Ping Test. \n- Turn on \u0022Continous\u0022 to use -t parameter for countinous ping.",
+  "params": [
+    {
+      "name": "InfoNote",
+      "type": "info",
+      "default": "Simple Ping Test. \n- Turn on \u0022Continous\u0022 to use -t parameter for countinous ping."
+    },
+    {
+      "name": "Target",
+      "label": "IP Address",
+      "type": "text",
+      "default": "8.8.8.8"
+    },
+    {
+      "name": "Continuous",
+      "label": "Continuous",
+      "type": "checkbox",
+      "default": false
+    }
+  ],
+  "id": "ping-test-simple",
+  "order": 1,
+  "requiresAdmin": false,
+  "shell": "Pwsh",
+  "runPath": "run.ps1"
+}
