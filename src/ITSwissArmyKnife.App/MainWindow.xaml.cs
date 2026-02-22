@@ -1593,6 +1593,21 @@ public partial class MainWindow : Window
             return Path.GetFullPath(_modulesRootOverride);
         }
 
+        // Portable mode: prefer modules folder next to the running executable.
+        var baseDirectory = AppContext.BaseDirectory;
+        var localModules = Path.GetFullPath(Path.Combine(baseDirectory, "modules"));
+        if (Directory.Exists(localModules))
+        {
+            return localModules;
+        }
+
+        // Fallback for layouts where exe is inside a subfolder (e.g., dist\win-x64).
+        var parentModules = Path.GetFullPath(Path.Combine(baseDirectory, "..", "modules"));
+        if (Directory.Exists(parentModules))
+        {
+            return parentModules;
+        }
+
         var fromEnvironment = Environment.GetEnvironmentVariable(ModulesRootVariableName);
         if (!string.IsNullOrWhiteSpace(fromEnvironment) && Directory.Exists(fromEnvironment))
         {
@@ -1605,10 +1620,10 @@ public partial class MainWindow : Window
             return null;
         }
 
-        var localModules = Path.GetFullPath(Path.Combine(repoRoot.FullName, "modules"));
-        if (Directory.Exists(localModules))
+        var repoModules = Path.GetFullPath(Path.Combine(repoRoot.FullName, "modules"));
+        if (Directory.Exists(repoModules))
         {
-            return localModules;
+            return repoModules;
         }
 
         var siblingLegacyModules = Path.GetFullPath(Path.Combine(repoRoot.FullName, "..", "IT Swiss-Army Knife", "modules"));

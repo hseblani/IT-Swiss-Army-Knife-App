@@ -6,6 +6,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
         Title="IT Swiss-Army Knife App"
+        Icon="app.ico"
         WindowStartupLocation="CenterScreen"
         MinHeight="860"
         MinWidth="1070"
