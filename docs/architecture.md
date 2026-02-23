@@ -2,13 +2,13 @@
 
 ## Direction
 
-This app is a Windows desktop front-end over IT operational tasks currently implemented as PowerShell scripts in the legacy repository.
+IT Swiss-Army Knife App is a Windows desktop application for running and managing operational modules through a single UI.
 
-## Planned Layers
+## Layers
 
-- UI (`ITSwissArmyKnife.App`): navigation, inputs, execution status, logs.
-- Core (`ITSwissArmyKnife.Core`): module metadata, validation, orchestration, execution contracts.
-- Script adapter (future): controlled execution of existing scripts with structured parameters.
+- UI (`ITSwissArmyKnife.App`): navigation, inputs, execution status, logs, and module manager workspace.
+- Core (`ITSwissArmyKnife.Core`): module metadata, validation, orchestration, and execution contracts.
+- Module runtime: controlled process execution with timeout, cancellation, output streaming, and diagnostics.
 
 ## Product Shape
 
@@ -17,9 +17,9 @@ This app is a Windows desktop front-end over IT operational tasks currently impl
 - `Module Manager` workspace for governance tasks (catalog health, metadata editing, validation).
 - Keep these as separate features/modules in code, not separate executables, to avoid duplicated shell logic and settings.
 
-## Migration Strategy
+## Delivery Strategy
 
-1. Implement module manifest model and loader in Core.
-2. Build UI to browse categories and modules.
-3. Add safe process runner (timeout, cancellation, output streaming).
-4. Migrate one category end-to-end before scaling.
+1. Keep module manifests and scripts in `modules/` with strict metadata validation.
+2. Preserve predictable execution behavior (safe defaults, clear errors, logging).
+3. Deliver packaged Windows releases with executable and modules together.
+4. Evolve module quality and coverage incrementally while keeping runtime stable.

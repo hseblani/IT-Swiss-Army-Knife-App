@@ -1,19 +1,27 @@
 ﻿# IT Swiss-Army Knife App
 
-Windows desktop application rewrite of the PowerShell-based **IT Swiss-Army Knife** toolkit.
+Standalone Windows desktop application for IT operations and module execution.
 
 ## Goals
 
 - Provide a clean Windows UI for daily IT operations.
-- Reuse the existing operational module model from the script-based project.
+- Provide a modular runtime with categorized tools and parameterized execution.
 - Keep module execution auditable and safe with clear output and logs.
+
+## Download (End Users)
+
+- Releases page: https://github.com/hseblani/IT-Swiss-Army-Knife-App/releases
+- Latest packaged build (v1.0.0): https://github.com/hseblani/IT-Swiss-Army-Knife-App/releases/tag/v1.0.0
+- Download asset: `ITSwissArmyKnife-v1.0.0-win-x64.zip`
+- Run: extract zip, keep `ITSwissArmyKnife.App.exe` and `modules/` together, then launch the EXE.
 
 ## Repository Layout
 
 - `src/ITSwissArmyKnife.App` WPF shell application (UI).
 - `src/ITSwissArmyKnife.Core` shared domain/services.
 - `tests/ITSwissArmyKnife.Core.Tests` unit tests for core behavior.
-- `docs/` architecture and migration notes.
+- `modules/` module catalog and executable module scripts.
+- `docs/` architecture notes.
 
 ## Local Development
 
@@ -34,4 +42,4 @@ Windows desktop application rewrite of the PowerShell-based **IT Swiss-Army Knif
 
 ## Status
 
-Initial professional scaffold is ready. Next step is implementing module discovery/execution flow and migrating modules from the PowerShell project.
+Stable release is available (`v1.0.0`) with module execution, diagnostics, and module management workspace.
